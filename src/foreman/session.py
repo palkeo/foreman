@@ -712,6 +712,16 @@ def run_session(
         # Build environment and prompt
         proxy_url = f"http://{session.secret}:x@{bridge_ip}:{config.server.port}"
         ca_path = CA_CONTAINER_PATH
+
+        # Collect hosts from allow_egress capabilities so HTTP clients
+        # bypass the proxy for directly-reachable IPs (ACL-whitelisted).
+        no_proxy_entries = [bridge_ip, "127.0.0.1", "localhost"]
+        for cap in session.capabilities:
+            for host, _port in cap.network_allows():
+                if host not in no_proxy_entries:
+                    no_proxy_entries.append(host)
+        no_proxy = ",".join(no_proxy_entries)
+
         agent_env = {
             "FOREMAN_API_URL": session.api_base,
             "SECRET": session.secret,
@@ -721,8 +731,8 @@ def run_session(
             "HTTPS_PROXY": proxy_url,
             "http_proxy": proxy_url,
             "https_proxy": proxy_url,
-            "NO_PROXY": f"{bridge_ip},127.0.0.1,localhost",
-            "no_proxy": f"{bridge_ip},127.0.0.1,localhost",
+            "NO_PROXY": no_proxy,
+            "no_proxy": no_proxy,
             "PIP_CERT": ca_path,
             "CARGO_HTTP_CAINFO": ca_path,
             "NODE_EXTRA_CA_CERTS": ca_path,

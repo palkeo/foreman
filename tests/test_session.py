@@ -35,6 +35,11 @@ from foreman.session import (
 # ---------------------------------------------------------------------------
 
 _ANTHROPIC_CAP = {"type": "anthropic", "api_key": "fake-key"}
+_EGRESS_CAP = {
+    "type": "allow_egress",
+    "allows": [("10.0.0.50", 8545), ("10.0.0.50", 8546)],
+    "prompt": "You have access to an Ethereum JSON-RPC node.",
+}
 
 PROFILES = {
     "sandbox": ProfileConfig(
@@ -145,6 +150,7 @@ def _mock_incus_attrs():
         "get_template_bridge": MagicMock(return_value="incusbr0"),
         "get_bridge_ip": MagicMock(return_value="10.0.0.1"),
         "ensure_profile_acl": MagicMock(return_value="foreman-test-incusbr0"),
+        "add_acl_egress_rule": MagicMock(),
         "restrict_network": MagicMock(),
         "generate_instance_name": MagicMock(return_value="foreman-test-1"),
         "create_instance": MagicMock(),
@@ -519,6 +525,28 @@ class TestRunSession:
         assert "session_start" in events
         assert "prompt" in events
         assert "session_end" in events
+
+    def test_no_proxy_includes_egress_hosts(self):
+        """allow_egress IPs are added to NO_PROXY so HTTP clients bypass the proxy."""
+        profile = ProfileConfig(
+            template="test-template",
+            internet=False,
+            max_runtime=30,
+            capabilities={"ethereum": _EGRESS_CAP},
+        )
+        f = _setup_run_session(profile=profile)
+        f.run()
+        f.cleanup()
+
+        env = f.mock_channel.send_config.call_args.kwargs["env"]
+        no_proxy_entries = env["NO_PROXY"].split(",")
+        assert "10.0.0.50" in no_proxy_entries
+        # Same host with two ports should only appear once (dedup).
+        assert no_proxy_entries.count("10.0.0.50") == 1
+        # Default entries are still present.
+        assert "10.0.0.1" in no_proxy_entries  # bridge IP
+        # Both upper and lower case variants should match.
+        assert env["NO_PROXY"] == env["no_proxy"]
 
 
 # ---------------------------------------------------------------------------
