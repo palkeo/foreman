@@ -376,11 +376,12 @@ class Session:
 
         elif msg_type == "context_compaction":
             self.audit_log.log("context_compaction")
-            self.integration.send_reply(
-                self,
-                f"👷 Session {self.name}: context window compacted by the SDK."
-                " The agent may be confused.",
-            )
+            if self.verbosity is Verbosity.SHOW_INTERMEDIATE:
+                self.integration.send_reply(
+                    self,
+                    f"👷 Session {self.name}: context window compacted by the SDK."
+                    " The agent may be confused.",
+                )
 
         elif msg_type == "error":
             error_msg = msg.get("message", "unknown error")

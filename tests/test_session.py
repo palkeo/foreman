@@ -1085,16 +1085,30 @@ class TestOnAgentMessage:
         texts = [r[1] for r in integration.replies]
         assert texts == ["answer 1", "answer 2"]
 
-    def test_context_compaction_warns_user(self):
-        """Context compaction sends a warning to the user."""
+    def test_context_compaction_warns_user_when_verbose(self):
+        """Context compaction sends a warning only in show_intermediate mode."""
         integration = MockIntegration()
         session = _make_session(integration=integration)
+        session.verbosity = Verbosity.SHOW_INTERMEDIATE
 
         session.on_agent_message({"type": "context_compaction"})
 
         assert len(integration.replies) == 1
         assert "context window compacted" in integration.replies[0][1]
         assert not session.shutdown.is_set()
+
+    def test_context_compaction_silent_when_show_final(self):
+        """Context compaction does not message user in show_final mode."""
+        integration = MockIntegration()
+        session = _make_session(integration=integration)
+        session.verbosity = Verbosity.SHOW_FINAL
+
+        session.on_agent_message({"type": "context_compaction"})
+
+        assert len(integration.replies) == 0
+        assert not session.shutdown.is_set()
+        # Audit log is still recorded even when the user message is suppressed.
+        session.audit_log.log.assert_any_call("context_compaction")
 
     # -- empty final_message notification --
 
