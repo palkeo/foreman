@@ -292,6 +292,45 @@ class TestParseSessionLog:
         session = parse_session_log(log_file)
         assert session.name == "bad"
 
+    def test_none_message_does_not_crash(self, tmp_path):
+        """Regression: event.get('message', '') returns None when key
+        exists with None value, causing AttributeError on .strip()."""
+        start = datetime(2026, 2, 25, 12, 0, 0, tzinfo=UTC)
+        events = [
+            {
+                "event": "session_start",
+                "ts": start.isoformat(),
+                "integration_name": "signal",
+                "key": ["foreman - test", "topic"],
+                "template": "red",
+                "max_runtime": 3600,
+            },
+            {
+                "event": "user_message",
+                "ts": (start + timedelta(seconds=5)).isoformat(),
+                "message": {"author": "tester", "content": "hello"},
+            },
+            {
+                "event": "agent_message",
+                "ts": (start + timedelta(seconds=10)).isoformat(),
+                "type": "final_message",
+                "message": None,
+                "total_cost_usd": 0.1,
+                "num_turns": 1,
+            },
+        ]
+
+        log_file = tmp_path / "none-msg.jsonl"
+        with open(log_file, "w") as f:
+            for event in events:
+                f.write(json.dumps(event) + "\n")
+
+        session = parse_session_log(log_file)
+        assert session.status == "waiting"
+
+        detail = parse_session_detail(log_file)
+        assert "timeline" in detail
+
 
 class TestDiscoverSessions:
     def test_discover(self, mock_logs, monkeypatch):

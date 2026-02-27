@@ -222,7 +222,7 @@ def _determine_status(events: list[dict]) -> tuple[str, str]:
     for event in reversed(events):
         ev_type = event.get("event", "")
         if ev_type == "agent_message" and event.get("type") == "final_message":
-            msg = event.get("message", "").strip()
+            msg = (event.get("message") or "").strip()
             if msg == "NO_RESPONSE":
                 # Agent declined to respond (e.g. multi-user chat,
                 # irrelevant message) — it's idle, not waiting for input
@@ -329,7 +329,7 @@ def parse_session_log(log_path: Path) -> SessionInfo:
             and event.get("type") == "final_message"
         )
         if is_final:
-            msg = event.get("message", "").strip()
+            msg = (event.get("message") or "").strip()
             if msg and msg != "NO_RESPONSE":
                 if len(msg) > 200:
                     msg = msg[:197] + "..."
@@ -366,7 +366,7 @@ def parse_session_log(log_path: Path) -> SessionInfo:
         elif event.get("event") == "agent_message":
             msg_type = event.get("type", "")
             if msg_type != "final_message":
-                content = event.get("message", "").strip()
+                content = (event.get("message") or "").strip()
                 if content and content != "NO_RESPONSE":
                     if len(content) > 80:
                         content = content[:77] + "..."
@@ -393,9 +393,9 @@ def parse_session_log(log_path: Path) -> SessionInfo:
         ev_type = event.get("event", "")
         text = ""
         if ev_type == "agent_message" and event.get("type") == "final_message":
-            text = event.get("message", "")
+            text = event.get("message") or ""
         elif ev_type == "user_message":
-            text = event.get("message", {}).get("content", "")
+            text = (event.get("message") or {}).get("content", "")
 
         if text:
             mrs = _extract_mrs_from_text(text, seen_mrs)
@@ -501,7 +501,7 @@ def parse_session_detail(log_path: Path) -> dict:
 
         elif ev_type == "agent_message":
             msg_type = event.get("type", "")
-            content = event.get("message", "").strip()
+            content = (event.get("message") or "").strip()
             if content and content != "NO_RESPONSE":
                 kind = "agent" if msg_type == "final_message" else "thought"
                 timeline.append(TimelineEntry(ts=ts, kind=kind, content=content))
