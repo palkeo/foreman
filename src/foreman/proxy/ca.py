@@ -22,6 +22,15 @@ logger = logging.getLogger(__name__)
 # Container path where the CA cert is pushed.
 CA_CONTAINER_PATH = "/usr/local/share/ca-certificates/foreman-ca.crt"
 
+# Backdate notBefore by this amount to tolerate clock skew between host and
+# nested containers (avoids "certificate is not yet valid" errors).
+_NOT_BEFORE_SKEW = timedelta(seconds=30)
+
+# Certificates are ephemeral — keep validity short.  Session containers are
+# short-lived; a session lasting more than a week would be… not how it's
+# intended to be used.
+_NOT_AFTER_DELAY = timedelta(days=7)
+
 
 class CertificateAuthority:
     """Self-signed CA that generates per-domain TLS certificates on demand.
@@ -121,8 +130,8 @@ class CertificateAuthority:
             .issuer_name(name)
             .public_key(ca_public_key)
             .serial_number(x509.random_serial_number())
-            .not_valid_before(now)
-            .not_valid_after(now + timedelta(days=3650))
+            .not_valid_before(now - _NOT_BEFORE_SKEW)
+            .not_valid_after(now + _NOT_AFTER_DELAY)
             .add_extension(
                 x509.BasicConstraints(ca=True, path_length=0),
                 critical=True,
@@ -179,8 +188,8 @@ class CertificateAuthority:
             .issuer_name(self._ca_cert.subject)
             .public_key(key.public_key())
             .serial_number(x509.random_serial_number())
-            .not_valid_before(now)
-            .not_valid_after(now + timedelta(days=365))
+            .not_valid_before(now - _NOT_BEFORE_SKEW)
+            .not_valid_after(now + _NOT_AFTER_DELAY)
             .add_extension(
                 x509.SubjectAlternativeName([x509.DNSName(domain)]),
                 critical=False,

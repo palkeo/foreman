@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import threading
+from datetime import UTC, datetime, timedelta
 
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 from foreman.proxy import CertificateAuthority
+from foreman.proxy.ca import _NOT_BEFORE_SKEW
 
 
 class TestCertificateAuthority:
@@ -96,6 +98,26 @@ class TestCertificateAuthority:
         # Each domain got a unique cert
         serials = {cert.serial_number for _, cert in results.values()}
         assert len(serials) == 20
+
+    def test_ca_cert_not_before_is_backdated(self):
+        """CA cert notBefore should be backdated to tolerate clock skew."""
+        ca = CertificateAuthority()
+        cert = x509.load_pem_x509_certificate(ca.ca_cert_pem)
+        now = datetime.now(tz=UTC)
+        # notBefore should be at least _NOT_BEFORE_SKEW in the past (with
+        # a small tolerance for test execution time).
+        assert cert.not_valid_before_utc <= now - _NOT_BEFORE_SKEW + timedelta(
+            seconds=5
+        )
+
+    def test_leaf_cert_not_before_is_backdated(self):
+        """Leaf cert notBefore should be backdated to tolerate clock skew."""
+        ca = CertificateAuthority()
+        _, leaf = ca.get_domain_cert("example.com")
+        now = datetime.now(tz=UTC)
+        assert leaf.not_valid_before_utc <= now - _NOT_BEFORE_SKEW + timedelta(
+            seconds=5
+        )
 
     def test_ssl_context(self):
         ca = CertificateAuthority()
