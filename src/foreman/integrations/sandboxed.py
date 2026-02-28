@@ -637,6 +637,15 @@ class Integration:
             },
         )
         messages = [WorkerMessage.from_dict(m) for m in resp.get("messages", [])]
+        # Relay attachments from the worker container into the session
+        # container.  This runs after the container is created (called from
+        # run_session) so push_bytes is safe.  It also acts as a safety net
+        # for files that _handle_user_message failed to relay because the
+        # container did not exist yet when the message arrived.
+        for msg in messages:
+            self._relay_files(
+                self._container_name, session.container_name, msg.content, session.key
+            )
         logger.debug(
             "fetch_context returned %d messages for session %s",
             len(messages),

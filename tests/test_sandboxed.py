@@ -100,9 +100,16 @@ class FakeWorker:
         _send_line(self._sock, {"type": "ready", "self_identifier": identifier})
         return init_msg
 
-    def start_echo_loop(self) -> None:
-        """Start a background thread that echoes protocol requests."""
+    def start_echo_loop(
+        self, *, context_messages: list[dict[str, str]] | None = None
+    ) -> None:
+        """Start a background thread that echoes protocol requests.
+
+        *context_messages*, when provided, is returned by ``fetch_context``
+        instead of an empty list.
+        """
         self._running = True
+        ctx_msgs = context_messages or []
 
         def _loop():
             assert self._rfile is not None
@@ -123,7 +130,7 @@ class FakeWorker:
                         {
                             "type": "fetch_context_response",
                             "req_id": msg["req_id"],
-                            "messages": [],
+                            "messages": ctx_msgs,
                             "sync_token": "",
                         },
                     )
@@ -167,7 +174,10 @@ class FakeWorker:
 
 
 def _make_integration_with_worker(
-    tmp_path, *, start_run_loop: bool = True
+    tmp_path,
+    *,
+    start_run_loop: bool = True,
+    context_messages: list[dict[str, str]] | None = None,
 ) -> tuple[Integration, FakeWorker]:
     """Create an Integration connected to a FakeWorker via TCP.
 
@@ -222,7 +232,7 @@ def _make_integration_with_worker(
     )
 
     if start_run_loop:
-        worker.start_echo_loop()
+        worker.start_echo_loop(context_messages=context_messages)
         threading.Thread(target=integration.run, daemon=True).start()
 
     return integration, worker
@@ -407,6 +417,36 @@ class TestIntegration:
             messages, sync_token = integration.fetch_context(session)
             assert messages == []
             assert sync_token == ""
+        finally:
+            integration.shutdown()
+            worker.close()
+
+    def test_fetch_context_relays_files(self, tmp_path):
+        """fetch_context relays attachments from context messages."""
+        context_messages = [
+            {
+                "author": "alice",
+                "content": "see [voice.ogg](/tmp/foreman_uploads/1/ab/voice.ogg)",
+                "timestamp": "2026-02-28T10:00:00Z",
+            },
+        ]
+        integration, worker = _make_integration_with_worker(
+            tmp_path, context_messages=context_messages
+        )
+        try:
+            session = MagicMock()
+            session.key = ("test", "relay")
+            session.container_name = "session-container"
+            session.reply_handle = {}
+            with patch.object(integration, "_relay_files") as mock_relay:
+                messages, _ = integration.fetch_context(session)
+                assert len(messages) == 1
+                mock_relay.assert_called_once_with(
+                    "test-container",
+                    "session-container",
+                    "see [voice.ogg](/tmp/foreman_uploads/1/ab/voice.ogg)",
+                    ("test", "relay"),
+                )
         finally:
             integration.shutdown()
             worker.close()
