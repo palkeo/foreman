@@ -11,7 +11,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from foreman import session as session_module
 from foreman.audit import SessionLog
 from foreman.config import Config, ProfileConfig
 from foreman.session import Session, SessionManager, next_session_name
@@ -398,16 +397,7 @@ class Integration:
             job.profile,
         )
 
-        thread = threading.Thread(
-            target=session_module.run_session,
-            args=(
-                session,
-                self.config,
-                self.session_manager,
-            ),
-            daemon=True,
-        )
-        thread.start()
+        session.start(self.config, self.session_manager)
 
     # -- Integration protocol methods ------------------------------------------
 

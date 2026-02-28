@@ -242,6 +242,15 @@ class Session:
     def __repr__(self) -> str:
         return f"Session({self.name!r})"
 
+    def start(self, config: Config, session_manager: SessionManager) -> None:
+        """Start the session in a background thread."""
+        thread = threading.Thread(
+            target=run_session,
+            args=(self, config, session_manager),
+            daemon=True,
+        )
+        thread.start()
+
     def rewrite_outgoing(self, text: str) -> str:
         """Apply capability URL rewrites to outgoing text."""
         for cap in self.capabilities:

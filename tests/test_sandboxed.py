@@ -472,19 +472,18 @@ class TestIntegration:
         integration, worker = _make_integration_with_worker(tmp_path)
         try:
             with patch(
-                "foreman.integrations.sandboxed.session_module.run_session"
-            ) as mock_run:
+                "foreman.session.Session.start",
+            ) as mock_start:
                 integration._handle_create_session(
                     {
                         "key": ["sandboxed", "user123"],
                         "reply_handle": {"chat_id": "user123"},
                     }
                 )
-                time.sleep(0.2)
                 assert ("sandboxed", "user123") in integration._states
                 session = integration._states[("sandboxed", "user123")].session
                 assert session.key == ("sandboxed", "user123")
-                mock_run.assert_called_once()
+                mock_start.assert_called_once()
         finally:
             integration.shutdown()
             worker.close()
@@ -493,14 +492,15 @@ class TestIntegration:
         """Duplicate create_session for same key is ignored."""
         integration, worker = _make_integration_with_worker(tmp_path)
         try:
-            with patch("foreman.integrations.sandboxed.session_module.run_session"):
+            with patch(
+                "foreman.session.Session.start",
+            ):
                 integration._handle_create_session(
                     {"key": ["dup", "key"], "reply_handle": {}}
                 )
                 integration._handle_create_session(
                     {"key": ["dup", "key"], "reply_handle": {}}
                 )
-                time.sleep(0.2)
                 assert len(integration._states) == 1
         finally:
             integration.shutdown()

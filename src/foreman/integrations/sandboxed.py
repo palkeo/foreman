@@ -54,7 +54,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from foreman import incus
-from foreman import session as session_module
 from foreman.audit import SessionLog
 from foreman.config import Config, ProfileConfig
 from foreman.session import Message, Session, SessionManager, next_session_name
@@ -752,11 +751,7 @@ class Integration:
             session_name,
             key,
         )
-        threading.Thread(
-            target=session_module.run_session,
-            args=(session, self.config, self.session_manager),
-            daemon=True,
-        ).start()
+        session.start(self.config, self.session_manager)
 
     def _relay_files(
         self,

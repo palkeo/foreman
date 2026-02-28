@@ -244,11 +244,7 @@ class RunSessionFixture:
                 side_effect=self.wait_side_effect,
             ),
         ):
-            run_session(
-                self.session,
-                self.config,
-                self.session_mgr,
-            )
+            run_session(self.session, self.config, self.session_mgr)
 
     def cleanup(self) -> None:
         self.channel_server.shutdown()
@@ -420,11 +416,7 @@ class TestRunSession:
             "foreman.session.incus.get_template_bridge",
             side_effect=RuntimeError("boom"),
         ):
-            run_session(
-                f.session,
-                f.config,
-                f.session_mgr,
-            )
+            run_session(f.session, f.config, f.session_mgr)
         f.cleanup()
         assert len(f.integration.replies) == 1
         assert "sorry" in f.integration.replies[0][1].lower()

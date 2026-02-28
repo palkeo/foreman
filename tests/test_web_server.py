@@ -444,7 +444,7 @@ class TestHTTPAPI:
     def test_send_message_and_list(self, server_fixture):
         url, _integration = server_fixture
         # Patch run_session to not actually start a container
-        with patch("foreman.integrations.web_server.session_module.run_session"):
+        with patch("foreman.session.Session.start"):
             _, conv = _request(
                 f"{url}/api/conversations", method="POST", body={"title": "Chat"}
             )
@@ -492,7 +492,7 @@ class TestHTTPAPI:
 
     def test_send_to_nonexistent_conversation(self, server_fixture):
         url, _ = server_fixture
-        with patch("foreman.integrations.web_server.session_module.run_session"):
+        with patch("foreman.session.Session.start"):
             status, _ = _request(
                 f"{url}/api/conversations/9999/messages",
                 method="POST",
