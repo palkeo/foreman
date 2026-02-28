@@ -119,5 +119,5 @@ def _handle_post_message(handler: Any, session: Any) -> None:
 
     content = session.rewrite_outgoing(content.strip())
     session.integration.send_reply(session, content)
-    session.audit_log.log("agent_message_api", content=content)
+    session.audit_log.log("agent_message", type="api_message", message=content)
     handler._json_response(200, {"status": "sent"})

@@ -221,7 +221,7 @@ def _determine_status(events: list[dict]) -> tuple[str, str]:
     # part of SDK cleanup logging, so they are not reliable signals.
     for event in reversed(events):
         ev_type = event.get("event", "")
-        if ev_type == "agent_message" and event.get("type") == "final_message":
+        if ev_type == "agent_message" and event.get("type") in USER_VISIBLE_MSG_TYPES:
             msg = (event.get("message") or "").strip()
             if msg == "NO_RESPONSE":
                 # Agent declined to respond (e.g. multi-user chat,
@@ -326,7 +326,7 @@ def parse_session_log(log_path: Path) -> SessionInfo:
     for event in reversed(events):
         is_final = (
             event.get("event") == "agent_message"
-            and event.get("type") == "final_message"
+            and event.get("type") in USER_VISIBLE_MSG_TYPES
         )
         if is_final:
             msg = (event.get("message") or "").strip()
@@ -340,7 +340,7 @@ def parse_session_log(log_path: Path) -> SessionInfo:
     for event in reversed(events):
         is_final = (
             event.get("event") == "agent_message"
-            and event.get("type") == "final_message"
+            and event.get("type") in USER_VISIBLE_MSG_TYPES
         )
         if is_final:
             session.total_cost_usd = event.get("total_cost_usd", 0.0)
@@ -365,7 +365,7 @@ def parse_session_log(log_path: Path) -> SessionInfo:
             )
         elif event.get("event") == "agent_message":
             msg_type = event.get("type", "")
-            if msg_type != "final_message":
+            if msg_type not in USER_VISIBLE_MSG_TYPES:
                 content = (event.get("message") or "").strip()
                 if content and content != "NO_RESPONSE":
                     if len(content) > 80:
@@ -392,7 +392,7 @@ def parse_session_log(log_path: Path) -> SessionInfo:
     for event in events:
         ev_type = event.get("event", "")
         text = ""
-        if ev_type == "agent_message" and event.get("type") == "final_message":
+        if ev_type == "agent_message" and event.get("type") in USER_VISIBLE_MSG_TYPES:
             text = event.get("message") or ""
         elif ev_type == "user_message":
             text = (event.get("message") or {}).get("content", "")
@@ -503,7 +503,7 @@ def parse_session_detail(log_path: Path) -> dict:
             msg_type = event.get("type", "")
             content = (event.get("message") or "").strip()
             if content and content != "NO_RESPONSE":
-                kind = "agent" if msg_type == "final_message" else "thought"
+                kind = "agent" if msg_type in USER_VISIBLE_MSG_TYPES else "thought"
                 timeline.append(TimelineEntry(ts=ts, kind=kind, content=content))
 
         elif ev_type == "tool_use":

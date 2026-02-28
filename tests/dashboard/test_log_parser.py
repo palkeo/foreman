@@ -195,6 +195,147 @@ class TestParseSessionLog:
         assert session.merge_requests[0].project == "myorg/proj"
         assert session.merge_requests[0].iid == 7
 
+    def test_api_message_treated_as_visible(self, tmp_path):
+        """agent_message with type=api_message (from POST /session/message)
+        should be treated as user-visible: affects status, last_agent_message,
+        MR extraction, and timeline."""
+        start = datetime(2026, 2, 25, 12, 0, 0, tzinfo=UTC)
+        events = [
+            {
+                "event": "session_start",
+                "ts": start.isoformat(),
+                "integration_name": "signal",
+                "key": ["foreman - test", "topic"],
+                "template": "red",
+                "max_runtime": 3600,
+            },
+            {
+                "event": "user_message",
+                "ts": (start + timedelta(seconds=5)).isoformat(),
+                "message": {"author": "tester", "content": "Do something"},
+            },
+            {
+                "event": "tool_use",
+                "ts": (start + timedelta(seconds=10)).isoformat(),
+                "name": "Bash",
+                "input": {"command": "echo working"},
+            },
+            # Agent sends a mid-turn acknowledgement via the session API
+            {
+                "event": "agent_message",
+                "ts": (start + timedelta(seconds=12)).isoformat(),
+                "type": "api_message",
+                "message": "On it \u2014 working on this now.",
+            },
+            # More tool calls follow (session is still active)
+            {
+                "event": "tool_use",
+                "ts": (start + timedelta(seconds=15)).isoformat(),
+                "name": "Bash",
+                "input": {"command": "echo done"},
+            },
+            # Then a final_message wraps up
+            {
+                "event": "agent_message",
+                "ts": (start + timedelta(seconds=20)).isoformat(),
+                "type": "final_message",
+                "message": "All done! Created https://git.example.com/myorg/proj/-/merge_requests/55",
+                "total_cost_usd": 0.30,
+                "num_turns": 1,
+            },
+        ]
+
+        log_file = tmp_path / "test-api-msg.jsonl"
+        with open(log_file, "w") as f:
+            for event in events:
+                f.write(json.dumps(event) + "\n")
+
+        session = parse_session_log(log_file)
+        assert session.status == "waiting"
+        assert "All done" in session.last_agent_message
+        # MR from final_message should be extracted
+        assert len(session.merge_requests) == 1
+        assert session.merge_requests[0].iid == 55
+
+        # Timeline should include both the api_message and final_message as "agent"
+        detail = parse_session_detail(log_file)
+        agent_entries = [t for t in detail["timeline"] if t["kind"] == "agent"]
+        assert len(agent_entries) == 2
+        assert "On it" in agent_entries[0]["content"]
+        assert "All done" in agent_entries[1]["content"]
+
+    def test_api_message_only_session_status(self, tmp_path):
+        """A session whose last user-visible message is an api_message
+        (no final_message after it) should be detected as 'waiting'."""
+        start = datetime(2026, 2, 25, 12, 0, 0, tzinfo=UTC)
+        events = [
+            {
+                "event": "session_start",
+                "ts": start.isoformat(),
+                "integration_name": "signal",
+                "key": ["foreman - test", "topic"],
+                "template": "red",
+                "max_runtime": 86400,
+            },
+            {
+                "event": "user_message",
+                "ts": (start + timedelta(seconds=5)).isoformat(),
+                "message": {"author": "tester", "content": "Do something"},
+            },
+            {
+                "event": "agent_message",
+                "ts": (start + timedelta(seconds=10)).isoformat(),
+                "type": "api_message",
+                "message": "Acknowledged \u2014 looking into it.",
+            },
+        ]
+
+        log_file = tmp_path / "test-api-only.jsonl"
+        with open(log_file, "w") as f:
+            for event in events:
+                f.write(json.dumps(event) + "\n")
+
+        session = parse_session_log(log_file)
+        # api_message is user-visible, so session should be "waiting"
+        assert session.status == "waiting"
+        assert "Acknowledged" in session.last_agent_message
+
+    def test_api_message_mr_extraction(self, tmp_path):
+        """MR links in api_message events should be extracted."""
+        start = datetime(2026, 2, 25, 12, 0, 0, tzinfo=UTC)
+        events = [
+            {
+                "event": "session_start",
+                "ts": start.isoformat(),
+                "integration_name": "signal",
+                "key": ["foreman - test", "topic"],
+                "template": "red",
+                "max_runtime": 3600,
+            },
+            {
+                "event": "user_message",
+                "ts": (start + timedelta(seconds=5)).isoformat(),
+                "message": {"author": "tester", "content": "Create an MR"},
+            },
+            {
+                "event": "agent_message",
+                "ts": (start + timedelta(seconds=10)).isoformat(),
+                "type": "api_message",
+                "message": "MR ready: https://git.example.com/myorg/repo/-/merge_requests/77",
+            },
+        ]
+
+        log_file = tmp_path / "test-api-mr.jsonl"
+        with open(log_file, "w") as f:
+            for event in events:
+                f.write(json.dumps(event) + "\n")
+
+        session = parse_session_log(log_file)
+        assert len(session.merge_requests) == 1
+        assert session.merge_requests[0].project == "myorg/repo"
+        assert session.merge_requests[0].iid == 77
+
+
     def test_to_dict(self, mock_logs):
         logs_dir, _now = mock_logs
         log_file = logs_dir / "2026" / "02" / "25" / "green-web-a2.jsonl"

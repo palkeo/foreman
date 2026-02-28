@@ -85,6 +85,11 @@ class TestSessionMessage:
             assert resp.status == 200
             assert data["status"] == "sent"
             assert "hello from agent" in integration.replies
+
+            # Verify the audit log event format
+            session.audit_log.log.assert_called_once_with(
+                "agent_message", type="api_message", message="hello from agent"
+            )
         finally:
             server.shutdown()
 
