@@ -31,6 +31,14 @@ _NOT_BEFORE_SKEW = timedelta(seconds=30)
 # intended to be used.
 _NOT_AFTER_DELAY = timedelta(days=7)
 
+# X.520 limits CommonName to 64 characters (ub-common-name-length).
+# The ``cryptography`` library enforces this and raises ``ValueError``
+# for longer strings.  Some legitimate domains exceed 64 characters
+# (e.g. ``prod-registry-k8s-io-<region>.s3.dualstack.<region>.amazonaws.com``
+# is 67+ chars).  Modern TLS clients match hostnames against the SAN
+# extension (which has no length limit), not CN, so truncating CN is safe.
+_MAX_CN_LENGTH = 64
+
 
 class CertificateAuthority:
     """Self-signed CA that generates per-domain TLS certificates on demand.
@@ -176,12 +184,25 @@ class CertificateAuthority:
         )
         now = datetime.now(tz=UTC)
 
+        # Truncate CN if the domain exceeds the X.520 64-character limit.
+        # Hostname matching uses the SAN extension (no length limit), not CN.
+        if len(domain) > _MAX_CN_LENGTH:
+            cn = domain[:_MAX_CN_LENGTH]
+            logger.debug(
+                "CN truncated for %s (%d chars > %d)",
+                domain,
+                len(domain),
+                _MAX_CN_LENGTH,
+            )
+        else:
+            cn = domain
+
         cert = (
             x509.CertificateBuilder()
             .subject_name(
                 x509.Name(
                     [
-                        x509.NameAttribute(NameOID.COMMON_NAME, domain),
+                        x509.NameAttribute(NameOID.COMMON_NAME, cn),
                     ]
                 )
             )

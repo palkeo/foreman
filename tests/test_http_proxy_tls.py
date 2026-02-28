@@ -126,3 +126,64 @@ class TestCertificateAuthority:
         import ssl
 
         assert isinstance(ctx, ssl.SSLContext)
+
+    def test_long_domain_cert_generation(self):
+        """Domains exceeding the 64-char X.520 CN limit should still get valid certs.
+
+        registry.k8s.io redirects blob downloads to S3 endpoints whose FQDNs
+        exceed 64 characters (e.g. 67 chars for us-east-1).  The CN is
+        truncated but the full domain is preserved in the SAN extension,
+        which is what modern TLS clients use for hostname matching.
+        """
+        ca = CertificateAuthority()
+        # Real-world domain that triggered the bug (67 chars)
+        long_domain = (
+            "prod-registry-k8s-io-eu-west-3.s3.dualstack.eu-west-3.amazonaws.com"
+        )
+        assert len(long_domain) == 67  # sanity check
+
+        key, cert = ca.get_domain_cert(long_domain)
+
+        assert isinstance(key, rsa.RSAPrivateKey)
+
+        # CN should be truncated to 64 chars
+        cn = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+        assert len(cn) <= 64
+
+        # SAN must contain the full, untruncated domain
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName)
+        dns_names = san.value.get_values_for_type(x509.DNSName)
+        assert long_domain in dns_names
+
+    def test_long_domain_ssl_context(self):
+        """SSL context creation must succeed for domains > 64 chars."""
+        import ssl
+
+        ca = CertificateAuthority()
+        long_domain = (
+            "prod-registry-k8s-io-ap-southeast-1"
+            ".s3.dualstack.ap-southeast-1.amazonaws.com"
+        )
+        assert len(long_domain) > 64
+        ctx = ca.get_server_ssl_context(long_domain)
+        assert isinstance(ctx, ssl.SSLContext)
+
+    def test_short_domain_cn_unchanged(self):
+        """Domains within the 64-char limit should have their full CN preserved."""
+        ca = CertificateAuthority()
+        domain = "registry.k8s.io"
+        assert len(domain) < 64
+
+        _, cert = ca.get_domain_cert(domain)
+        cn = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+        assert cn == domain
+
+    def test_exact_64_char_domain_cn_unchanged(self):
+        """A domain at exactly the 64-char limit should not be truncated."""
+        ca = CertificateAuthority()
+        domain = "a" * 60 + ".com"
+        assert len(domain) == 64
+
+        _, cert = ca.get_domain_cert(domain)
+        cn = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+        assert cn == domain
