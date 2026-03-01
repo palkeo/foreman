@@ -275,16 +275,19 @@ class SignalWorker:
             "-m",
             text,
         ]
-        if text_styles:
-            cmd.append("--text-style")
-            cmd.extend(text_styles)
-        if attachment_paths:
-            cmd.append("-a")
-            cmd.extend(attachment_paths)
+        # Recipient MUST come before variadic flags (--text-style, -a)
+        # because signal-cli's picocli parser will otherwise consume the
+        # recipient phone number as part of the preceding variadic option.
         if is_group:
             cmd.extend(["-g", recipient])
         else:
             cmd.append(recipient)
+        if text_styles:
+            for style in text_styles:
+                cmd.extend(["--text-style", style])
+        if attachment_paths:
+            for path in attachment_paths:
+                cmd.extend(["-a", path])
 
         try:
             proc = await asyncio.create_subprocess_exec(
