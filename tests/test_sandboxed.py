@@ -513,7 +513,13 @@ class TestIntegration:
         try:
             with patch(
                 "foreman.session.Session.start",
+                autospec=True,
             ) as mock_start:
+                # start() must set _instance_ready so _handle_create_session
+                # doesn't block for the full 300s timeout.
+                mock_start.side_effect = lambda self, config, sm: (
+                    self._instance_ready.set()
+                )
                 integration._handle_create_session(
                     {
                         "key": ["sandboxed", "user123"],
@@ -534,7 +540,11 @@ class TestIntegration:
         try:
             with patch(
                 "foreman.session.Session.start",
-            ):
+                autospec=True,
+            ) as mock_start:
+                mock_start.side_effect = lambda self, config, sm: (
+                    self._instance_ready.set()
+                )
                 integration._handle_create_session(
                     {"key": ["dup", "key"], "reply_handle": {}}
                 )

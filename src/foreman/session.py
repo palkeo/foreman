@@ -229,9 +229,22 @@ class Session:
     api_base: str = ""
     # Oneshot shutdown channel: delivers reason + clean flag when the session ends.
     shutdown: ShutdownEvent = field(default_factory=ShutdownEvent, init=False)
-    # Event signalled when the agent sends its "ready" handshake.
-    # Also used as the gate in on_user_message: messages arriving before
-    # ready are queued in _pending_messages.
+    # Two-phase readiness:
+    #
+    # _instance_ready — set after phone-home (container running, push_bytes
+    #   safe).  Integrations wait on this before relaying files.
+    #
+    # _ready — set later, when the agent sends its "ready" handshake
+    #   (after fetch_context, prompt vars, config push, and agent init).
+    #   Gates on_user_message: messages arriving before _ready are queued
+    #   in _pending_messages rather than forwarded, because the agent
+    #   hasn't received its config/prompt yet.
+    #
+    # Both are needed: _instance_ready unblocks file I/O while
+    # _ready gates message delivery.
+    _instance_ready: threading.Event = field(
+        default_factory=threading.Event, init=False
+    )
     _ready: threading.Event = field(default_factory=threading.Event, init=False)
     _pending_messages: list[Message] = field(default_factory=list, init=False)
 
@@ -719,6 +732,12 @@ def run_session(
             timeout=config.incus.timeout,
         )
 
+        # Container is up and connected — push_bytes is now safe.
+        # Signal this BEFORE fetch_context / agent_prompt_vars, which use
+        # _send_request on the sandboxed integration and need the worker
+        # run-loop to be unblocked.
+        session._instance_ready.set()
+
         # Build environment and prompt
         proxy_url = f"http://{session.secret}:x@{bridge_ip}:{config.server.port}"
         ca_path = CA_CONTAINER_PATH
@@ -828,6 +847,9 @@ def run_session(
         session.audit_log.log("session_end", reason="completed")
 
     finally:
+        # Ensure _instance_ready is set even on failure, so integrations
+        # that block on it don't hang for the full timeout.
+        session._instance_ready.set()
         try:
             session.integration.on_session_end(session)
         except Exception:

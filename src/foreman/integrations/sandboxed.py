@@ -762,6 +762,19 @@ class Integration:
         )
         session.start(self.config, self.session_manager)
 
+        # Block the worker run-loop until the session container is up.
+        # After this returns, _handle_user_message can safely call
+        # _relay_files (push_bytes will succeed).  The run-loop is
+        # released BEFORE run_session calls fetch_context /
+        # agent_prompt_vars (which use _send_request and need the
+        # run-loop to dispatch *_response messages).
+        logger.debug("Waiting for instance-ready on session %s", session_name)
+        if not session._instance_ready.wait(timeout=60):
+            logger.error(
+                "Session %s instance-ready timed out, container may not exist",
+                session_name,
+            )
+
     def _relay_files(
         self,
         source_container: str,
