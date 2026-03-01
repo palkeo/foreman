@@ -283,11 +283,11 @@ class SignalWorker:
         else:
             cmd.append(recipient)
         if text_styles:
-            for style in text_styles:
-                cmd.extend(["--text-style", style])
+            cmd.append("--text-style")
+            cmd.extend(text_styles)
         if attachment_paths:
-            for path in attachment_paths:
-                cmd.extend(["-a", path])
+            cmd.append("-a")
+            cmd.extend(attachment_paths)
 
         try:
             proc = await asyncio.create_subprocess_exec(

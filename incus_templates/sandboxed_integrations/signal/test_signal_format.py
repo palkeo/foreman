@@ -391,3 +391,38 @@ class TestFullDocument:
         assert text == "💩 bold"
         bold_spans = _style_text(text, styles, "BOLD")
         assert bold_spans == ["bold"]
+
+    def test_multiple_styles_in_single_message(self):
+        """All inline styles in one message: bold, italic, monospace,
+        strikethrough, and bold-italic.  Each must get its own correctly
+        offset body range."""
+        md = (
+            "Here is **bold**, then *italic*, then `monospace`, "
+            "then ~~strikethrough~~, and finally ***bold-italic***."
+        )
+        text, styles = markdown_to_signal(md)
+
+        # Plain text should have no markdown syntax left.
+        assert "**" not in text
+        assert "~~" not in text
+        assert "`" not in text
+        assert "***" not in text
+
+        # Each styled word must be present and correctly tagged.
+        assert _style_text(text, styles, "BOLD") != []
+        assert "bold" in _style_text(text, styles, "BOLD")[0]
+        assert _style_text(text, styles, "ITALIC") != []
+        assert "italic" in _style_text(text, styles, "ITALIC")[0]
+        assert _style_text(text, styles, "MONOSPACE") == ["monospace"]
+        assert _style_text(text, styles, "STRIKETHROUGH") == ["strikethrough"]
+
+        # bold-italic should produce both BOLD and ITALIC ranges.
+        bold_spans = _style_text(text, styles, "BOLD")
+        italic_spans = _style_text(text, styles, "ITALIC")
+        assert any("bold-italic" in s for s in bold_spans)
+        assert any("bold-italic" in s for s in italic_spans)
+
+        # All four distinct style types must be present (bold-italic
+        # decomposes into separate BOLD + ITALIC ranges).
+        style_types = {s.split(":")[2] for s in styles}
+        assert style_types == {"BOLD", "ITALIC", "MONOSPACE", "STRIKETHROUGH"}
