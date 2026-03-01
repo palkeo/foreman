@@ -1,4 +1,10 @@
 const POLL_INTERVAL = 3000;
+const SEARCH_DEBOUNCE_MS = 300;
+const TERMINAL_STATUSES = new Set(['completed', 'error', 'timeout']);
+
+// Last successful API response cache key — used to skip redundant re-renders.
+let _lastSessionsCacheKey = '';
+
 // --- Helpers ---
 
 function timeAgo(isoStr) {
@@ -252,7 +258,22 @@ async function fetchSessions() {
 
   try {
     const resp = await fetch(url);
-    const data = await resp.json();
+    const text = await resp.text();
+
+    // Skip re-render if server data hasn't changed since the last poll.
+    // Only cache successful responses so repeated errors don't mask failures.
+    // The search filter is applied client-side below, so we include it in
+    // the cache key to ensure filter changes always trigger a re-render.
+    if (resp.ok) {
+      const cacheKey = text + '\n' + search;
+      if (cacheKey === _lastSessionsCacheKey) {
+        updateStatusDot(true);
+        return;
+      }
+      _lastSessionsCacheKey = cacheKey;
+    }
+
+    const data = JSON.parse(text);
     data.idle = data.idle || [];
 
     // Client-side search filter
@@ -454,8 +475,19 @@ function _renderDetailBody(data) {
 function _fetchDetail(sessionName) {
   fetch('/api/session/' + encodeURIComponent(sessionName))
     .then(r => r.json())
-    .then(data => _renderDetailBody(data))
+    .then(data => {
+      _renderDetailBody(data);
+      // Stop polling once the session reaches a terminal state.
+      if (TERMINAL_STATUSES.has(data.status)) {
+        if (_detailPollTimer) { clearInterval(_detailPollTimer); _detailPollTimer = null; }
+      }
+    })
     .catch(err => console.debug('Detail poll failed:', err));
+}
+
+function _startDetailPolling(sessionName) {
+  if (_detailPollTimer) clearInterval(_detailPollTimer);
+  _detailPollTimer = setInterval(() => _fetchDetail(sessionName), POLL_INTERVAL);
 }
 
 function initDetailPage(sessionName) {
@@ -474,14 +506,18 @@ function initDetailPage(sessionName) {
   // Initial fetch
   fetch('/api/session/' + encodeURIComponent(sessionName))
     .then(r => r.json())
-    .then(data => _renderDetailBody(data))
+    .then(data => {
+      _renderDetailBody(data);
+      // Only start polling if the session is still live.
+      if (!TERMINAL_STATUSES.has(data.status)) {
+        _startDetailPolling(sessionName);
+      }
+    })
     .catch(err => {
       body.innerHTML = '<div class="empty-state">Failed to load session: ' + escapeHtml(err.message) + '</div>';
+      // Start polling so the page recovers once the server is back.
+      _startDetailPolling(sessionName);
     });
-
-  // Start polling for live updates
-  if (_detailPollTimer) clearInterval(_detailPollTimer);
-  _detailPollTimer = setInterval(() => _fetchDetail(sessionName), POLL_INTERVAL);
 }
 
 function navigateToSession(sessionName) {
@@ -508,6 +544,8 @@ function showDashboard() {
   document.title = 'Foreman Dashboard';
   // Scroll back to top so the dashboard isn't stuck at the bottom
   window.scrollTo(0, 0);
+  // Force a fresh render on return (data may have changed while viewing detail).
+  _lastSessionsCacheKey = '';
   // Restart dashboard polling
   fetchSessions();
   _dashboardPollTimer = setInterval(fetchSessions, POLL_INTERVAL);
@@ -640,7 +678,13 @@ document.getElementById('filter-user').addEventListener('change', () => {
   fetchSessions();
 });
 document.getElementById('filter-status').addEventListener('change', fetchSessions);
-document.getElementById('filter-search').addEventListener('input', fetchSessions);
+
+// Debounce the search input to avoid firing a request on every keystroke.
+let _searchDebounceTimer = null;
+document.getElementById('filter-search').addEventListener('input', () => {
+  clearTimeout(_searchDebounceTimer);
+  _searchDebounceTimer = setTimeout(fetchSessions, SEARCH_DEBOUNCE_MS);
+});
 document.getElementById('detail-back').addEventListener('click', e => { e.preventDefault(); navigateToDashboard(); });
 
 // Delegate click on session cards
