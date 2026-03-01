@@ -18,6 +18,19 @@ TERMINAL_EVENTS = frozenset(
     }
 )
 
+TERMINAL_STATUSES = frozenset({"completed", "error", "timeout"})
+
+# Cache for terminal sessions keyed by (path, mtime).  Terminal sessions
+# will never produce new log events, so re-parsing them on every poll is
+# pure waste.  The mtime check is a safety net: if the file is somehow
+# rewritten the stale entry is evicted automatically.
+_session_cache: dict[tuple[str, float], "SessionInfo"] = {}
+
+# agent_message types that are visible to the user in the chat integration.
+# "final_message" comes from the normal phonehome path; "api_message" comes
+# from the agent calling POST /session/message.
+USER_VISIBLE_MSG_TYPES = frozenset({"final_message", "api_message"})
+
 MR_URL_RE = re.compile(
     r"https?://[^/]+/([^/]+/[^/]+)/-/merge_requests/(\d+)", re.IGNORECASE
 )
@@ -557,9 +570,23 @@ def find_session_log(logs_dir: Path, name: str, days: int = 7) -> Path | None:
     return None
 
 
+def _cached_parse_session_log(log_path: Path) -> SessionInfo:
+    """Parse a session log, returning a cached result for terminal sessions."""
+    mtime = log_path.stat().st_mtime
+    key = (str(log_path), mtime)
+    cached = _session_cache.get(key)
+    if cached is not None:
+        return cached
+    session = parse_session_log(log_path)
+    if session.status in TERMINAL_STATUSES:
+        _session_cache[key] = session
+    return session
+
+
 def discover_sessions(logs_dir: Path, days: int = 1) -> list[SessionInfo]:
     """Discover and parse all session logs from recent days."""
     sessions = []
+    seen_paths: set[str] = set()
     now = datetime.now(UTC)
 
     for day_offset in range(days):
@@ -568,7 +595,13 @@ def discover_sessions(logs_dir: Path, days: int = 1) -> list[SessionInfo]:
         if not day_dir.is_dir():
             continue
         for log_file in sorted(day_dir.glob("*.jsonl")):
-            session = parse_session_log(log_file)
+            seen_paths.add(str(log_file))
+            session = _cached_parse_session_log(log_file)
             sessions.append(session)
+
+    # Evict cache entries for files no longer in the discovery window.
+    for key in list(_session_cache):
+        if key[0] not in seen_paths:
+            del _session_cache[key]
 
     return sessions
