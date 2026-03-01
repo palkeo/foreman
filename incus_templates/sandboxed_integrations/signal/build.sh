@@ -97,6 +97,12 @@ incus file push -p \
     "$SCRIPT_DIR/worker.py" \
     "$BUILD_NAME/opt/foreman-sandbox-worker/worker.py"
 incus file push -p \
+    "$SCRIPT_DIR/signal_format.py" \
+    "$BUILD_NAME/opt/foreman-sandbox-worker/signal_format.py"
+incus file push -p \
+    "$SCRIPT_DIR/test_signal_format.py" \
+    "$BUILD_NAME/opt/foreman-sandbox-worker/test_signal_format.py"
+incus file push -p \
     "$SCRIPT_DIR/systemd/foreman-sandbox-worker.service" \
     "$BUILD_NAME/opt/foreman-sandbox-worker/systemd/foreman-sandbox-worker.service"
 incus file push -p \
@@ -127,6 +133,10 @@ incus exec "$BUILD_NAME" -- systemctl is-enabled signal-cli-rest-api
 incus exec "$BUILD_NAME" -- systemctl is-enabled foreman-sandbox-worker
 incus exec "$BUILD_NAME" -- which signal-account-link
 incus exec "$BUILD_NAME" -- which signal-account-register
+
+echo "==> Running worker unit tests..."
+incus exec "$BUILD_NAME" --cwd /opt/foreman-sandbox-worker -- \
+    /opt/foreman-sandbox-worker/venv/bin/python3 -m pytest test_signal_format.py -v
 
 echo "==> Stopping build $INSTANCE_TYPE..."
 incus stop "$BUILD_NAME"

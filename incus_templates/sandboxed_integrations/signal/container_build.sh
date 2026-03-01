@@ -87,7 +87,7 @@ echo "==> signal-cli-rest-api built OK"
 
 echo "==> Setting up Python venv and aiohttp..."
 python3 -m venv /opt/foreman-sandbox-worker/venv
-/opt/foreman-sandbox-worker/venv/bin/pip install --quiet 'aiohttp>=3,<4'
+/opt/foreman-sandbox-worker/venv/bin/pip install --quiet 'aiohttp>=3,<4' 'pytest>=7,<9'
 
 # ---------------------------------------------------------------------------
 # systemd services

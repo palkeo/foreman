@@ -24,7 +24,6 @@ Settings (passed via init message):
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import json
 import logging
@@ -37,6 +36,8 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from signal_format import markdown_to_signal, split_styled
+
 logger = logging.getLogger(__name__)
 
 SECRET_PATH = Path("/etc/foreman-sandbox")
@@ -45,9 +46,6 @@ SIGNAL_API = "http://127.0.0.1:8080"
 
 # Directory for downloaded/uploaded attachments (shared convention with the host).
 UPLOADS_DIR = "/tmp/foreman_uploads"
-
-# Signal messages can be long but we split at a reasonable limit.
-MAX_SIGNAL_MSG_LEN = 4000
 
 # Regex matching local paths under UPLOADS_DIR in message content.
 _LOCAL_PATH_RE = re.compile(re.escape(UPLOADS_DIR) + r'/[^\s)"<>]+')
@@ -58,21 +56,7 @@ _LOCAL_PATH_RE = re.compile(re.escape(UPLOADS_DIR) + r'/[^\s)"<>]+')
 # ---------------------------------------------------------------------------
 
 
-def _split_message(text: str) -> list[str]:
-    """Split *text* into chunks that fit within Signal's practical limit."""
-    if len(text) <= MAX_SIGNAL_MSG_LEN:
-        return [text]
-    chunks: list[str] = []
-    while text:
-        if len(text) <= MAX_SIGNAL_MSG_LEN:
-            chunks.append(text)
-            break
-        cut = text.rfind("\n", 0, MAX_SIGNAL_MSG_LEN)
-        if cut <= 0:
-            cut = MAX_SIGNAL_MSG_LEN
-        chunks.append(text[:cut])
-        text = text[cut:].lstrip("\n")
-    return chunks
+SIGNAL_CLI_CONFIG = "/var/lib/signal-cli"
 
 
 # ---------------------------------------------------------------------------
@@ -273,33 +257,50 @@ class SignalWorker:
         text: str,
         *,
         is_group: bool = False,
-        base64_attachments: list[str] | None = None,
+        text_styles: list[str] | None = None,
+        attachment_paths: list[str] | None = None,
     ) -> None:
-        """Send a message via signal-cli-rest-api."""
-        url = f"{SIGNAL_API}/v2/send"
-        payload: dict = {
-            "number": self.phone_number,
-            "message": text,
-        }
-        if is_group:
-            payload["recipients"] = [f"group.{recipient}"]
-        else:
-            payload["recipients"] = [recipient]
+        """Send a message via signal-cli with optional text styles.
 
-        if base64_attachments:
-            payload["base64_attachments"] = base64_attachments
+        Calls the signal-cli CLI directly so we can pass explicit
+        ``--text-style start:length:STYLE`` body-range arguments.
+        """
+        cmd: list[str] = [
+            "signal-cli",
+            "--config",
+            SIGNAL_CLI_CONFIG,
+            "-a",
+            self.phone_number,
+            "send",
+            "-m",
+            text,
+        ]
+        if text_styles:
+            cmd.append("--text-style")
+            cmd.extend(text_styles)
+        if attachment_paths:
+            cmd.append("-a")
+            cmd.extend(attachment_paths)
+        if is_group:
+            cmd.extend(["-g", recipient])
+        else:
+            cmd.append(recipient)
 
         try:
-            async with self._session.post(url, json=payload) as resp:
-                if resp.status not in (200, 201):
-                    body = await resp.text()
-                    logger.warning(
-                        "signal-cli-rest-api send failed (HTTP %d): %s",
-                        resp.status,
-                        body[:500],
-                    )
-                else:
-                    logger.debug("Sent message to %s", recipient)
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await proc.communicate()
+            if proc.returncode != 0:
+                logger.warning(
+                    "signal-cli send failed (rc=%d): %s",
+                    proc.returncode,
+                    stderr.decode()[:500],
+                )
+            else:
+                logger.debug("Sent message to %s via signal-cli", recipient)
         except Exception:
             logger.exception("Failed to send message to %s", recipient)
 
@@ -423,10 +424,10 @@ class SignalWorker:
         is_group = key[1] == "group"
         recipient = key[2]
 
-        # Extract local file references and prepare base64 attachments.
-        file_paths = _LOCAL_PATH_RE.findall(content)
-        b64_attachments: list[str] = []
-        for file_path in file_paths:
+        # Extract local file references and collect attachment paths.
+        raw_paths = _LOCAL_PATH_RE.findall(content)
+        att_paths: list[str] = []
+        for file_path in raw_paths:
             safe = os.path.normpath(file_path)
             if not safe.startswith(UPLOADS_DIR + "/"):
                 continue
@@ -438,34 +439,38 @@ class SignalWorker:
                 content = link_re.sub("", content)
                 content = content.replace(file_path, "")
 
-                # Read file and base64-encode for signal-cli-rest-api.
-                with open(safe, "rb") as f:
-                    data = f.read()
-                if len(data) > self.max_file_size:
+                file_size = os.path.getsize(safe)
+                if file_size > self.max_file_size:
                     logger.warning("File %s too large, skipping", safe)
                     continue
 
-                filename = os.path.basename(safe)
-                mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-                b64 = base64.b64encode(data).decode()
-                b64_attachments.append(f"data:{mime};filename={filename};base64,{b64}")
+                att_paths.append(safe)
             except Exception:
                 logger.exception("Failed to prepare file %s", safe)
 
         content = content.strip()
 
+        # Convert markdown to plain text + Signal body ranges.
+        text, styles = markdown_to_signal(content)
+
         # Send attachments (if any) -- possibly with text on the first one.
-        if b64_attachments:
+        if att_paths:
             # Signal allows text + attachments in one message.
             await self._send_signal_message(
                 recipient,
-                content,
+                text,
                 is_group=is_group,
-                base64_attachments=b64_attachments,
+                text_styles=styles or None,
+                attachment_paths=att_paths,
             )
-        elif content:
-            for chunk in _split_message(content):
-                await self._send_signal_message(recipient, chunk, is_group=is_group)
+        elif text:
+            for chunk_text, chunk_styles in split_styled(text, styles):
+                await self._send_signal_message(
+                    recipient,
+                    chunk_text,
+                    is_group=is_group,
+                    text_styles=chunk_styles or None,
+                )
 
     # -- Request/response handlers -------------------------------------------
 
