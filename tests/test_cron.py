@@ -527,6 +527,30 @@ class TestIntegrationProtocol:
         assert integ.cron_dir == tmp_path
         assert integ.profiles == config.profiles
 
+    def test_on_agent_idle_triggers_shutdown(self, tmp_path):
+        integ = self._make_integration(tmp_path)
+        from foreman.audit import SessionLog
+        from foreman.session import Session
+
+        session = Session(
+            name="test-cron-idle",
+            key=("cron", "test-job"),
+            reply_handle={
+                "job_name": "test-job",
+                "description": "",
+                "trigger_time": "2026-02-18T09:00:00+00:00",
+                "cron": "0 9 * * *",
+                "prompt": "Do stuff.",
+                "timeout": 60,
+            },
+            integration=integ,
+            profile=next(iter(integ.profiles.values())),
+            audit_log=SessionLog("test-cron-idle", tmp_path),
+        )
+        assert not session.shutdown.is_set()
+        integ.on_agent_idle(session)
+        assert session.shutdown.is_set()
+
     def test_from_entry_missing_cron_dir(self, tmp_path):
         from foreman.config import Config, ProfileConfig, ServerConfig
         from foreman.session import SessionManager

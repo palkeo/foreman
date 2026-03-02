@@ -424,8 +424,8 @@ class Integration:
         prompt = (
             f"You are running as a scheduled cron job: {job_name}.\n"
             f'Cron spec: "{cron}". Triggered at: {trigger_time}\n'
-            "IMPORTANT: There is no interactive user. Execute the task you receive "
-            "and end the session."
+            "IMPORTANT: There is no interactive user. Execute the task you receive. "
+            "The session will be terminated automatically when you finish."
         )
         return {"integration_prompt": prompt}
 
@@ -472,4 +472,16 @@ class Integration:
         pass
 
     def on_agent_idle(self, session: Session) -> None:
-        pass
+        """Auto-shutdown cron sessions after the agent completes its turn.
+
+        Cron jobs are single-turn: one prompt in, one response out.  When the
+        SDK finishes the turn it sends a ``ResultMessage`` (forwarded as
+        ``final_message`` with ``total_cost_usd``).  Shutting down here — after
+        that message is already logged — ensures cost data is captured.
+
+        Previously the agent was instructed to call the shutdown API itself,
+        but that killed the session *during* the turn (as a tool call), before
+        the SDK could send its ``ResultMessage``.  That caused 100% of the
+        session cost to be lost from the logs.
+        """
+        session.request_shutdown("cron job completed")
