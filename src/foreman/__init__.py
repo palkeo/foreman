@@ -1,7 +1,10 @@
+import logging
 import subprocess
 from pathlib import Path
 
 __version__ = "0.1.0"
+
+logger = logging.getLogger(__name__)
 
 
 def _detect_commit() -> str:
@@ -14,8 +17,16 @@ def _detect_commit() -> str:
             timeout=5,
             cwd=Path(__file__).parent,
         )
-        return result.stdout.strip() if result.returncode == 0 else "unknown"
-    except Exception:
+        if result.returncode == 0:
+            return result.stdout.strip()
+        logger.warning(
+            "Could not detect git commit: git rev-parse failed (rc=%d): %s",
+            result.returncode,
+            result.stderr.strip(),
+        )
+        return "unknown"
+    except Exception as exc:
+        logger.warning("Could not detect git commit: %s", exc)
         return "unknown"
 
 
