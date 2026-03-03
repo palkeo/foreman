@@ -84,6 +84,7 @@ echo 'deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.co
     > /etc/apt/sources.list.d/nodesource.list
 apt-get update -qq
 apt-get install -y -qq nodejs
+rm -f /etc/apt/sources.list.d/nodesource.list /etc/apt/keyrings/nodesource.gpg
 
 echo "==> Setting home directory permissions..."
 chown -R user:user /home/user
