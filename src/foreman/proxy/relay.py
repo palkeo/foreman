@@ -408,17 +408,17 @@ def forward_and_stream(
             )
             return http_status, body_bytes, None
 
-    except (ConnectionError, ssl.SSLError, OSError):
-        # Client or upstream disconnected during streaming — not an error
-        # we can report to the client since we may have already sent headers.
-        logger.debug("Connection lost during streaming to %s:%d", host, port)
-        return 0, -1, None
-    except Exception:
-        logger.debug("Upstream connection to %s:%d failed", host, port, exc_info=True)
+    except (ConnectionError, ssl.SSLError, OSError) as exc:
+        logger.warning("Connection to %s:%d failed: %s", host, port, exc)
         if not headers_sent:
             writer.send_error(status=502, message=f"Failed to connect to {host}:{port}")
         # If headers were already sent, the client sees a truncated
         # response — we can't send a clean error at this point.
+        return 0, -1, None
+    except Exception:
+        logger.warning("Upstream request to %s:%d failed", host, port, exc_info=True)
+        if not headers_sent:
+            writer.send_error(status=502, message=f"Failed to connect to {host}:{port}")
         return 0, -1, None
     finally:
         if conn is not None:
