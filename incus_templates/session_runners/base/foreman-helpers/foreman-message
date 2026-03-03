@@ -1,0 +1,21 @@
+#!/bin/sh
+# Send a message to the user from a foreman session.
+# Usage: foreman-message "your message here"
+#        echo "message" | foreman-message -
+set -e
+if [ $# -eq 0 ]; then
+  echo "Usage: foreman-message \"your message\"" >&2
+  echo "       echo \"message\" | foreman-message -" >&2
+  exit 1
+fi
+if [ "$1" = "-" ]; then
+  content=$(cat)
+else
+  content="$1"
+fi
+json=$(jq -nc --arg c "$content" '{"content": $c}')
+exec curl -s -X POST \
+  -H "Authorization: Bearer $SECRET" \
+  -H "Content-Type: application/json" \
+  -d "$json" \
+  "$FOREMAN_SESSION_URL/message"

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Show the foreman version and commit hash.
+# Usage: foreman-version
+exec curl -s \
+  -H "Authorization: Bearer $SECRET" \
+  "$FOREMAN_SESSION_URL/version"

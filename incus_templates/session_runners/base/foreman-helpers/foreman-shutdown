@@ -1,0 +1,11 @@
+#!/bin/sh
+# Shut down the current foreman session.
+# Usage: foreman-shutdown [REASON]
+set -e
+reason="${1:-done}"
+json=$(jq -nc --arg r "$reason" '{"reason": $r}')
+exec curl -s -X POST \
+  -H "Authorization: Bearer $SECRET" \
+  -H "Content-Type: application/json" \
+  -d "$json" \
+  "$FOREMAN_SESSION_URL/shutdown"

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Check remaining session runtime.
+# Usage: foreman-runtime
+exec curl -s \
+  -H "Authorization: Bearer $SECRET" \
+  "$FOREMAN_SESSION_URL/runtime"

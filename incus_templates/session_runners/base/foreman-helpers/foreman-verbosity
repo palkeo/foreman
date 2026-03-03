@@ -1,0 +1,17 @@
+#!/bin/sh
+# Get or set session verbosity level.
+# Usage: foreman-verbosity              (GET current)
+#        foreman-verbosity LEVEL         (SET: show_final, show_intermediate)
+set -e
+if [ $# -eq 0 ]; then
+  exec curl -s \
+    -H "Authorization: Bearer $SECRET" \
+    "$FOREMAN_SESSION_URL/verbosity"
+else
+  json=$(jq -nc --arg v "$1" '{"verbosity": $v}')
+  exec curl -s -X POST \
+    -H "Authorization: Bearer $SECRET" \
+    -H "Content-Type: application/json" \
+    -d "$json" \
+    "$FOREMAN_SESSION_URL/verbosity"
+fi

@@ -46,6 +46,12 @@ fi
 echo "==> Installing ruff..."
 uv pip install --system --break-system-packages "${UV_NATIVE_TLS_FLAG[@]}" ruff
 
+echo "==> Installing foreman session helper scripts..."
+for script in /tmp/foreman-helpers/foreman-*; do
+    cp "$script" /usr/local/bin/
+    chmod +x "/usr/local/bin/$(basename "$script")"
+done
+
 echo "==> Installing pip shim (redirects pip → uv pip)..."
 cat > /usr/local/bin/pip << 'PIPEOF'
 #!/bin/sh

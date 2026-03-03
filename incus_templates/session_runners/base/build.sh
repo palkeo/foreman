@@ -125,6 +125,14 @@ incus file push --mode 0755 \
     "$SCRIPT_DIR/container_build.sh" \
     "$BUILD_NAME/tmp/container_build.sh"
 
+echo "==> Pushing foreman helper scripts into $INSTANCE_TYPE..."
+incus exec "$BUILD_NAME" -- mkdir -p /tmp/foreman-helpers
+for script in "$SCRIPT_DIR"/foreman-helpers/foreman-*; do
+    incus file push --mode 0755 \
+        "$script" \
+        "$BUILD_NAME/tmp/foreman-helpers/$(basename "$script")"
+done
+
 echo "==> Running base build script inside $INSTANCE_TYPE..."
 incus exec "$BUILD_NAME" "${EXEC_ENV_FLAGS[@]}" -- /tmp/container_build.sh
 
