@@ -20,7 +20,7 @@ from pathlib import Path
 from string import Template
 from typing import Any, Protocol
 
-from foreman import audit, incus
+from foreman import __commit__, audit, incus
 from foreman.capabilities import Capability, SetupContext, build_capabilities
 from foreman.channel import ChannelServer, SessionChannel
 from foreman.config import Config, ProfileConfig
@@ -621,6 +621,7 @@ def run_session(
     session.audit_log.log(
         "session_start",
         name=session.name,
+        commit=__commit__,
         integration_name=session.integration.INTEGRATION_NAME,
         self_identifier=session.integration.self_identifier,
         key=list(session.key),
