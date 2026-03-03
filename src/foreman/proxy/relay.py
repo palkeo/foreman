@@ -414,12 +414,12 @@ def forward_and_stream(
             writer.send_error(status=502, message=f"Failed to connect to {host}:{port}")
         # If headers were already sent, the client sees a truncated
         # response — we can't send a clean error at this point.
-        return 0, -1, None
+        return 0, -2 if headers_sent else -1, None
     except Exception:
         logger.warning("Upstream request to %s:%d failed", host, port, exc_info=True)
         if not headers_sent:
             writer.send_error(status=502, message=f"Failed to connect to {host}:{port}")
-        return 0, -1, None
+        return 0, -2 if headers_sent else -1, None
     finally:
         if conn is not None:
             with contextlib.suppress(Exception):
@@ -559,6 +559,15 @@ def filter_and_forward(
     )
 
     upstream_error = response_bytes < 0
+
+    _ERROR_LABELS = {
+        -1: "upstream_connect_failed",
+        -2: "upstream_stream_interrupted",
+    }
+    error_label: str | None = None
+    if upstream_error:
+        error_label = _ERROR_LABELS.get(response_bytes, "upstream_error_unknown")
+
     session.audit_log.log(
         "http_proxy_request",
         host=ctx.host,
@@ -567,7 +576,7 @@ def filter_and_forward(
         allowed=True,
         response_bytes=response_bytes,
         use_tls=use_tls,
-        **({"error": "upstream_connection_failed"} if upstream_error else {}),
+        **({"error": error_label} if error_label else {}),
     )
 
     # Only relay the response to the capability when forwarding succeeded.
