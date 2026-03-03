@@ -12,6 +12,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from foreman import __commit__, __version__
 from foreman.session import Verbosity
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,9 @@ def handle_session_api(handler: Any, method: str, path: str) -> None:
 
     sub_path = path[len("/session/") :]
 
-    if sub_path == "runtime" and method == "GET":
+    if sub_path == "version" and method == "GET":
+        handler._json_response(200, {"version": __version__, "commit": __commit__})
+    elif sub_path == "runtime" and method == "GET":
         _handle_get_runtime(handler, session)
     elif sub_path == "verbosity" and method == "GET":
         _handle_get_verbosity(handler, session)
