@@ -110,16 +110,19 @@ def main() -> None:
 
     def _shutdown(signum, frame):
         logger.info("Shutting down, waiting for sessions to finish...")
-        # Shut down integrations (stops worker containers, closes TCP, etc.).
+        # Request graceful shutdown of all active sessions FIRST so that
+        # notifications can still be delivered over live integration
+        # channels (sandboxed integrations relay via TCP and closing
+        # the channel before notifying silently drops the message).
+        for session in session_manager.all_sessions():
+            session.request_shutdown("foreman shutting down")
+        # Now shut down integrations (stops worker containers, closes TCP, etc.).
         for integration in integrations:
             if hasattr(integration, "shutdown"):
                 try:
                     integration.shutdown()
                 except Exception:
                     logger.warning("Error shutting down integration", exc_info=True)
-        # Request graceful shutdown of all active sessions.
-        for session in session_manager.all_sessions():
-            session.request_shutdown("foreman shutting down")
         # Close the channel server (unblocks any pending recv calls).
         channel_server.shutdown()
         # Wait for session threads to drain, with a fallback timeout
