@@ -48,6 +48,25 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+function sortSessions(sessions, sortValue, isCompleted) {
+  const [field, dir] = sortValue === 'default'
+    ? (isCompleted ? ['end', 'desc'] : ['start', 'asc'])
+    : sortValue.split('-');
+  const mul = dir === 'asc' ? 1 : -1;
+  const accessor =
+    field === 'start' ? s => s.started_at || '' :
+    field === 'end'   ? s => s.last_event_ts || '' :
+    field === 'cost'  ? s => s.total_cost_usd || 0 :
+    null;
+  if (!accessor) return;
+  sessions.sort((a, b) => {
+    const va = accessor(a), vb = accessor(b);
+    if (va < vb) return -1 * mul;
+    if (va > vb) return 1 * mul;
+    return 0;
+  });
+}
+
 function integrationColor(str) {
   // Deterministic pastel color from string hash
   let h = 0;
@@ -251,6 +270,7 @@ async function fetchSessions() {
   const user = document.getElementById('filter-user').value;
   const status = document.getElementById('filter-status').value;
   const search = document.getElementById('filter-search').value;
+  const sortBy = document.getElementById('filter-sort').value;
 
   let url = '/api/sessions?days=2';
   if (user) url += '&user=' + encodeURIComponent(user);
@@ -265,7 +285,7 @@ async function fetchSessions() {
     // The search filter is applied client-side below, so we include it in
     // the cache key to ensure filter changes always trigger a re-render.
     if (resp.ok) {
-      const cacheKey = text + '\n' + search;
+      const cacheKey = text + '\n' + search + '\n' + sortBy;
       if (cacheKey === _lastSessionsCacheKey) {
         updateStatusDot(true);
         return;
@@ -297,6 +317,12 @@ async function fetchSessions() {
         all.reduce((sum, s) => sum + (s.total_cost_usd || 0), 0) * 100
       ) / 100;
     }
+
+    // Apply sort order
+    sortSessions(data.waiting, sortBy, false);
+    sortSessions(data.active, sortBy, false);
+    sortSessions(data.idle, sortBy, false);
+    sortSessions(data.completed, sortBy, true);
 
     renderDashboard(data);
   } catch (err) {
@@ -678,6 +704,7 @@ document.getElementById('filter-user').addEventListener('change', () => {
   fetchSessions();
 });
 document.getElementById('filter-status').addEventListener('change', fetchSessions);
+document.getElementById('filter-sort').addEventListener('change', fetchSessions);
 
 // Debounce the search input to avoid firing a request on every keystroke.
 let _searchDebounceTimer = null;

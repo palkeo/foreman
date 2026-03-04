@@ -221,13 +221,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             s for s in sessions if s.status in ("completed", "error", "timeout")
         ]
 
-        # Sort active/idle/waiting chronologically by creation time
-        waiting.sort(key=lambda s: s.started_at or "")
-        active.sort(key=lambda s: s.started_at or "")
-        idle.sort(key=lambda s: s.started_at or "")
-        # Sort completed sessions reverse-chronologically by end time
-        completed.sort(key=lambda s: s.last_event_ts or "", reverse=True)
-
         # Collect unique users
         users = sorted({s.user for s in sessions if s.user})
 

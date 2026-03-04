@@ -32,6 +32,16 @@
       <option value="idle">Idle</option>
       <option value="completed">Completed</option>
     </select>
+    <label style="margin-left: 8px;">Sort:</label>
+    <select id="filter-sort">
+      <option value="default" selected>Default</option>
+      <option value="start-desc">Start time (newest)</option>
+      <option value="start-asc">Start time (oldest)</option>
+      <option value="end-desc">End time (newest)</option>
+      <option value="end-asc">End time (oldest)</option>
+      <option value="cost-desc">Cost (highest)</option>
+      <option value="cost-asc">Cost (lowest)</option>
+    </select>
     <input type="text" id="filter-search" placeholder="Search sessions..." style="margin-left: auto; width: 200px;">
   </div>
 
