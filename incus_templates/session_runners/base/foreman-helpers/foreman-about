@@ -1,0 +1,6 @@
+#!/bin/sh
+# Show the foreman version, commit hash, runtime, and session cost.
+# Usage: foreman-about
+exec curl -s \
+  -H "Authorization: Bearer $SECRET" \
+  "$FOREMAN_SESSION_URL/about"

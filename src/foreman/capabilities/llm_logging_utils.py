@@ -12,6 +12,8 @@ import json
 import logging
 from typing import Any
 
+from foreman.pricing import estimate_cost
+
 logger = logging.getLogger(__name__)
 
 # Set to True to log full request/response bodies for LLM API calls.
@@ -134,6 +136,18 @@ def log_llm_api_call(
             val = usage.get(key, 0)
             if val:
                 fields[key] = val
+
+        # Estimated cost from the pricing table.
+        cost = estimate_cost(
+            model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_creation_input_tokens=usage.get("cache_creation_input_tokens", 0),
+            cache_read_input_tokens=usage.get("cache_read_input_tokens", 0),
+        )
+        if cost is not None:
+            fields["estimated_cost_usd"] = round(cost, 6)
+            session.total_cost_usd += cost
 
     logger.info(
         "[%s] llm_api_call: model=%s duration=%.2fs tokens_in=%s tokens_out=%s",

@@ -18,6 +18,25 @@ def _ts(dt: datetime) -> str:
     return dt.isoformat()
 
 
+def _llm_call(dt: datetime, cost_usd: float) -> dict:
+    """Create an llm_api_call event that produces the given cost.
+
+    Uses claude-haiku-4-5-20251001 output tokens ($5/MTok) so any
+    dollar amount that is a multiple of $0.000005 yields an integer
+    token count.
+    """
+    output_tokens = int(cost_usd * 1_000_000 / 5)
+    return {
+        "event": "llm_api_call",
+        "ts": _ts(dt),
+        "provider": "anthropic",
+        "model": "claude-haiku-4-5-20251001",
+        "duration_s": 1.0,
+        "input_tokens": 0,
+        "output_tokens": output_tokens,
+    }
+
+
 def generate_active_session(start: datetime) -> list[dict]:
     """Generate events for an active session (currently running)."""
     events = [
@@ -121,6 +140,7 @@ def generate_waiting_session(start: datetime) -> list[dict]:
             "ts": _ts(start + timedelta(seconds=36)),
             "content": "tests/test_auth.py:42: def test_login():",
         },
+        _llm_call(start + timedelta(minutes=1), 0.42),
         {
             "event": "agent_message",
             "ts": _ts(start + timedelta(minutes=2)),
@@ -130,7 +150,6 @@ def generate_waiting_session(start: datetime) -> list[dict]:
                 "endpoint now returns 201. Should I update the test to match "
                 "the new behavior, or revert the endpoint change?"
             ),
-            "total_cost_usd": 0.42,
             "num_turns": 3,
         },
     ]
@@ -196,12 +215,12 @@ def generate_completed_session(start: datetime) -> list[dict]:
             "ts": _ts(start + timedelta(seconds=35)),
             "content": "[main abc1234] Refactor db module",
         },
+        _llm_call(start + timedelta(minutes=4), 1.23),
         {
             "event": "agent_message",
             "ts": _ts(start + timedelta(minutes=5)),
             "type": "final_message",
             "message": "Done! Refactored the database module.",
-            "total_cost_usd": 1.23,
             "num_turns": 5,
         },
         {
@@ -248,6 +267,7 @@ def generate_mr_session(start: datetime) -> list[dict]:
                 "Created MR: https://git.example.com/myorg/myproject/-/merge_requests/42"
             ),
         },
+        _llm_call(start + timedelta(minutes=2), 2.50),
         {
             "event": "agent_message",
             "ts": _ts(start + timedelta(minutes=3)),
@@ -255,7 +275,6 @@ def generate_mr_session(start: datetime) -> list[dict]:
             "message": (
                 "MR created: https://git.example.com/myorg/myproject/-/merge_requests/42"
             ),
-            "total_cost_usd": 2.50,
             "num_turns": 4,
         },
         {
@@ -325,12 +344,12 @@ def generate_timeout_session(start: datetime) -> list[dict]:
             "ts": _ts(start + timedelta(seconds=11)),
             "content": "def main(): pass",
         },
+        _llm_call(start + timedelta(minutes=14), 0.85),
         {
             "event": "agent_message",
             "ts": _ts(start + timedelta(minutes=15)),
             "type": "final_message",
             "message": "Working on the refactor...",
-            "total_cost_usd": 0.85,
             "num_turns": 3,
         },
         {
@@ -375,12 +394,12 @@ def generate_idle_session(start: datetime) -> list[dict]:
             "ts": _ts(start + timedelta(seconds=12)),
             "content": "INFO: All systems nominal",
         },
+        _llm_call(start + timedelta(seconds=14), 0.15),
         {
             "event": "agent_message",
             "ts": _ts(start + timedelta(seconds=15)),
             "type": "final_message",
             "message": "Logs look clean — no errors.",
-            "total_cost_usd": 0.15,
             "num_turns": 1,
         },
         {
@@ -391,12 +410,12 @@ def generate_idle_session(start: datetime) -> list[dict]:
                 "content": "thanks dave, I'll take it from here",
             },
         },
+        _llm_call(start + timedelta(minutes=5, seconds=2), 0.01),
         {
             "event": "agent_message",
             "ts": _ts(start + timedelta(minutes=5, seconds=3)),
             "type": "final_message",
             "message": "NO_RESPONSE",
-            "total_cost_usd": 0.16,
             "num_turns": 2,
         },
     ]

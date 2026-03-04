@@ -229,6 +229,8 @@ class Session:
     api_base: str = ""
     # Oneshot shutdown channel: delivers reason + clean flag when the session ends.
     shutdown: ShutdownEvent = field(default_factory=ShutdownEvent, init=False)
+    # Accumulated estimated cost from llm_api_call events (USD).
+    total_cost_usd: float = field(default=0.0, init=False)
     # Two-phase readiness:
     #
     # _instance_ready — set after phone-home (container running, push_bytes

@@ -12,8 +12,8 @@ In general you want the session to stick around in case the users have follow-up
 You can check how much time remains in the session:
   foreman-runtime
 
-You can check the foreman version and commit hash:
-  foreman-version
+You can check the foreman version, commit hash, runtime, and session cost:
+  foreman-about
 
 You can control whether your thinking/intermediate messages are shown to users:
   foreman-verbosity show_intermediate

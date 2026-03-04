@@ -331,6 +331,23 @@ class TestSessionManager:
 
 
 # ---------------------------------------------------------------------------
+# Tests: Session cost tracking
+# ---------------------------------------------------------------------------
+
+
+class TestSessionCostTracking:
+    def test_initial_cost_is_zero(self):
+        s = _make_session()
+        assert s.total_cost_usd == 0.0
+
+    def test_cost_accumulates(self):
+        s = _make_session()
+        s.total_cost_usd += 1.5
+        s.total_cost_usd += 0.3
+        assert abs(s.total_cost_usd - 1.8) < 1e-9
+
+
+# ---------------------------------------------------------------------------
 # Tests: run_session
 # ---------------------------------------------------------------------------
 

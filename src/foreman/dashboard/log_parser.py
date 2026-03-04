@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from foreman.pricing import estimate_cost
+
 TERMINAL_EVENTS = frozenset(
     {
         "session_end",
@@ -349,14 +351,28 @@ def parse_session_log(log_path: Path) -> SessionInfo:
                 session.last_agent_message = msg
                 break
 
-    # Cost + turns from last final agent_message
+    # Cost: sum estimated costs from llm_api_call events.
+    # Uses the pricing module to compute cost from token counts, so this
+    # works for both old logs (before estimated_cost_usd was logged) and new.
+    for event in events:
+        if event.get("event") == "llm_api_call":
+            cost = estimate_cost(
+                event.get("model", ""),
+                input_tokens=event.get("input_tokens", 0),
+                output_tokens=event.get("output_tokens", 0),
+                cache_creation_input_tokens=event.get("cache_creation_input_tokens", 0),
+                cache_read_input_tokens=event.get("cache_read_input_tokens", 0),
+            )
+            if cost is not None:
+                session.total_cost_usd += cost
+
+    # Turns from last final agent_message
     for event in reversed(events):
         is_final = (
             event.get("event") == "agent_message"
-            and event.get("type") in USER_VISIBLE_MSG_TYPES
+            and event.get("type") == "final_message"
         )
         if is_final:
-            session.total_cost_usd = event.get("total_cost_usd", 0.0)
             session.num_turns = event.get("num_turns", 0)
             break
 

@@ -35,10 +35,8 @@ from foreman.capabilities.openai import (
 
 class TestExtractModel:
     def test_extracts_model(self):
-        body = json.dumps(
-            {"model": "claude-sonnet-4-20250514", "messages": []}
-        ).encode()
-        assert extract_model(body) == "claude-sonnet-4-20250514"
+        body = json.dumps({"model": "claude-sonnet-4-6", "messages": []}).encode()
+        assert extract_model(body) == "claude-sonnet-4-6"
 
     def test_openai_model(self):
         body = json.dumps({"model": "gpt-4", "messages": []}).encode()
@@ -65,7 +63,7 @@ class TestLogLlmApiCall:
         log_llm_api_call(
             session,
             provider="anthropic",
-            model="claude-sonnet-4-20250514",
+            model="claude-sonnet-4-6",
             api_duration=2.5,
             usage={
                 "input_tokens": 100,
@@ -73,14 +71,15 @@ class TestLogLlmApiCall:
             },
         )
 
-        session.audit_log.log.assert_called_once_with(
-            "llm_api_call",
-            provider="anthropic",
-            model="claude-sonnet-4-20250514",
-            duration_s=2.5,
-            input_tokens=100,
-            output_tokens=50,
-        )
+        kw = session.audit_log.log.call_args[1]
+        assert kw["provider"] == "anthropic"
+        assert kw["model"] == "claude-sonnet-4-6"
+        assert kw["duration_s"] == 2.5
+        assert kw["input_tokens"] == 100
+        assert kw["output_tokens"] == 50
+        assert "estimated_cost_usd" in kw
+        # (100 * 3 + 50 * 15) / 1_000_000
+        assert abs(kw["estimated_cost_usd"] - 0.00105) < 1e-6
 
     def test_logs_cache_tokens(self):
         session = MagicMock()
@@ -89,7 +88,7 @@ class TestLogLlmApiCall:
         log_llm_api_call(
             session,
             provider="anthropic",
-            model="claude-sonnet-4-20250514",
+            model="claude-sonnet-4-6",
             api_duration=5.0,
             usage={
                 "input_tokens": 1000,
@@ -102,6 +101,7 @@ class TestLogLlmApiCall:
         kw = session.audit_log.log.call_args[1]
         assert kw["cache_creation_input_tokens"] == 500
         assert kw["cache_read_input_tokens"] == 300
+        assert "estimated_cost_usd" in kw
 
     def test_zero_cache_tokens_omitted(self):
         session = MagicMock()
@@ -123,6 +123,8 @@ class TestLogLlmApiCall:
         kw = session.audit_log.log.call_args[1]
         assert "cache_creation_input_tokens" not in kw
         assert "cache_read_input_tokens" not in kw
+        # Unknown model "m" → no cost
+        assert "estimated_cost_usd" not in kw
 
     def test_no_usage(self):
         session = MagicMock()
@@ -141,6 +143,7 @@ class TestLogLlmApiCall:
         assert kw["model"] == "gpt-4"
         assert "input_tokens" not in kw
         assert "output_tokens" not in kw
+        assert "estimated_cost_usd" not in kw
 
     def test_zero_duration_no_division_error(self):
         """api_duration=0 must not produce ZeroDivisionError."""
@@ -158,6 +161,21 @@ class TestLogLlmApiCall:
         kw = session.audit_log.log.call_args[1]
         assert kw["input_tokens"] == 100
         assert kw["output_tokens"] == 50
+
+    def test_cost_accumulated_on_session(self):
+        session = MagicMock()
+        session.name = "test"
+        session.total_cost_usd = 0.0
+
+        log_llm_api_call(
+            session,
+            provider="anthropic",
+            model="claude-opus-4-6",
+            api_duration=1.0,
+            usage={"input_tokens": 1_000_000, "output_tokens": 0},
+        )
+
+        assert abs(session.total_cost_usd - 5.0) < 0.001
 
 
 # ---------------------------------------------------------------------------
@@ -427,8 +445,9 @@ class TestAnthropicEmitLlmApiCall:
     def test_json_response(self):
         session = MagicMock()
         session.name = "test-session"
+        session.total_cost_usd = 0.0
 
-        request_body = json.dumps({"model": "claude-sonnet-4-20250514"}).encode()
+        request_body = json.dumps({"model": "claude-sonnet-4-6"}).encode()
         resp_body = json.dumps(
             {
                 "type": "message",
@@ -441,20 +460,20 @@ class TestAnthropicEmitLlmApiCall:
 
         anthropic_emit_llm_api_call(session, request_body, resp_body, 2.5)
 
-        session.audit_log.log.assert_called_once_with(
-            "llm_api_call",
-            provider="anthropic",
-            model="claude-sonnet-4-20250514",
-            duration_s=2.5,
-            input_tokens=100,
-            output_tokens=50,
-        )
+        kw = session.audit_log.log.call_args[1]
+        assert kw["provider"] == "anthropic"
+        assert kw["model"] == "claude-sonnet-4-6"
+        assert kw["duration_s"] == 2.5
+        assert kw["input_tokens"] == 100
+        assert kw["output_tokens"] == 50
+        assert "estimated_cost_usd" in kw
+        assert session.total_cost_usd > 0
 
     def test_sse_response(self):
         session = MagicMock()
         session.name = "test-session"
 
-        request_body = json.dumps({"model": "claude-sonnet-4-20250514"}).encode()
+        request_body = json.dumps({"model": "claude-sonnet-4-6"}).encode()
         sse = (
             "event: message_start\n"
             "data: "
@@ -488,14 +507,14 @@ class TestAnthropicEmitLlmApiCall:
         session = MagicMock()
         session.name = "test-session"
 
-        request_body = json.dumps({"model": "claude-sonnet-4-20250514"}).encode()
+        request_body = json.dumps({"model": "claude-sonnet-4-6"}).encode()
         resp_body = json.dumps({"type": "message", "content": []}).encode()
 
         anthropic_emit_llm_api_call(session, request_body, resp_body, 1.0)
 
         kw = session.audit_log.log.call_args[1]
         assert kw["duration_s"] == 1.0
-        assert kw["model"] == "claude-sonnet-4-20250514"
+        assert kw["model"] == "claude-sonnet-4-6"
         assert "input_tokens" not in kw
 
 
@@ -524,14 +543,14 @@ class TestOpenAIEmitLlmApiCall:
 
         openai_emit_llm_api_call(session, request_body, resp_body, 4.0)
 
-        session.audit_log.log.assert_called_once_with(
-            "llm_api_call",
-            provider="openai",
-            model="gpt-4",
-            duration_s=4.0,
-            input_tokens=200,
-            output_tokens=100,
-        )
+        kw = session.audit_log.log.call_args[1]
+        assert kw["provider"] == "openai"
+        assert kw["model"] == "gpt-4"
+        assert kw["duration_s"] == 4.0
+        assert kw["input_tokens"] == 200
+        assert kw["output_tokens"] == 100
+        # gpt-4 not in pricing table → no cost
+        assert "estimated_cost_usd" not in kw
 
     def test_sse_response(self):
         session = MagicMock()

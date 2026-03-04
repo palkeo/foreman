@@ -251,6 +251,38 @@ class TestShutdown:
 
 
 # ---------------------------------------------------------------------------
+# Tests: GET /session/about
+# ---------------------------------------------------------------------------
+
+
+class TestGetAbout:
+    def test_returns_all_fields(self, api_server, session_with_deadline):
+        status, data = _get(api_server, "/session/about", session_with_deadline.secret)
+        assert status == 200
+        assert "version" in data
+        assert "commit" in data
+        assert data["started_seconds_ago"] >= 0
+        assert data["remaining_seconds"] > 0
+        assert data["total_cost_usd"] == 0.0
+
+    def test_reflects_accumulated_cost(self, api_server, session_with_deadline):
+        session_with_deadline.total_cost_usd += 1.5
+        session_with_deadline.total_cost_usd += 0.3
+        status, data = _get(api_server, "/session/about", session_with_deadline.secret)
+        assert status == 200
+        assert abs(data["total_cost_usd"] - 1.8) < 1e-6
+
+    def test_old_endpoints_return_404(self, api_server, session_with_deadline):
+        for path in ("/session/version", "/session/cost"):
+            _expect_error(
+                api_server,
+                path,
+                session_with_deadline.secret,
+                expected_status=404,
+            )
+
+
+# ---------------------------------------------------------------------------
 # Tests: Unknown endpoint
 # ---------------------------------------------------------------------------
 

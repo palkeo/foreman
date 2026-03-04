@@ -26,8 +26,8 @@ def handle_session_api(handler: Any, method: str, path: str) -> None:
 
     sub_path = path[len("/session/") :]
 
-    if sub_path == "version" and method == "GET":
-        handler._json_response(200, {"version": __version__, "commit": __commit__})
+    if sub_path == "about" and method == "GET":
+        _handle_get_about(handler, session)
     elif sub_path == "runtime" and method == "GET":
         _handle_get_runtime(handler, session)
     elif sub_path == "verbosity" and method == "GET":
@@ -45,6 +45,22 @@ def handle_session_api(handler: Any, method: str, path: str) -> None:
 # ---------------------------------------------------------------------------
 # Handler functions
 # ---------------------------------------------------------------------------
+
+
+def _handle_get_about(handler: Any, session: Any) -> None:
+    now = datetime.now(tz=UTC)
+    started_ago = (now - session.created_at).total_seconds()
+    remaining = max(0.0, session.deadline - time.monotonic())
+    handler._json_response(
+        200,
+        {
+            "version": __version__,
+            "commit": __commit__,
+            "started_seconds_ago": int(started_ago),
+            "remaining_seconds": int(remaining),
+            "total_cost_usd": round(session.total_cost_usd, 6),
+        },
+    )
 
 
 def _handle_get_runtime(handler: Any, session: Any) -> None:

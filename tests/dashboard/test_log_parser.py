@@ -46,7 +46,7 @@ class TestParseSessionLog:
         assert session.user == "bob"
         assert session.last_agent_message != ""
         assert "200" in session.last_agent_message
-        assert session.total_cost_usd == 0.42
+        assert abs(session.total_cost_usd - 0.42) < 0.001
 
     def test_completed_session(self, mock_logs):
         logs_dir, _now = mock_logs
@@ -57,7 +57,7 @@ class TestParseSessionLog:
         assert session.status == "completed"
         assert session.user == "charlie"
         assert session.end_reason == "done"
-        assert session.total_cost_usd == 1.23
+        assert abs(session.total_cost_usd - 1.23) < 0.001
 
     def test_idle_session(self, mock_logs):
         logs_dir, _now = mock_logs
@@ -66,7 +66,7 @@ class TestParseSessionLog:
 
         assert session.name == "red-web-a6"
         assert session.status == "idle"
-        assert session.total_cost_usd == 0.16
+        assert abs(session.total_cost_usd - 0.16) < 0.001
 
     def test_error_session(self, mock_logs):
         logs_dir, _now = mock_logs
@@ -85,7 +85,7 @@ class TestParseSessionLog:
         assert session.name == "red-web-a7"
         assert session.status == "timeout"
         assert session.end_reason == "timeout"
-        assert session.total_cost_usd == 0.85
+        assert abs(session.total_cost_usd - 0.85) < 0.001
 
     def test_mr_extraction(self, mock_logs):
         logs_dir, _now = mock_logs
@@ -143,7 +143,6 @@ class TestParseSessionLog:
                 "message": (
                     "Created https://git.example.com/myorg/myproject/-/merge_requests/99"
                 ),
-                "total_cost_usd": 0.5,
                 "num_turns": 1,
             },
         ]
@@ -240,7 +239,6 @@ class TestParseSessionLog:
                 "ts": (start + timedelta(seconds=20)).isoformat(),
                 "type": "final_message",
                 "message": "All done! Created https://git.example.com/myorg/proj/-/merge_requests/55",
-                "total_cost_usd": 0.30,
                 "num_turns": 1,
             },
         ]
@@ -374,11 +372,19 @@ class TestParseSessionLog:
                 "input": {"command": "echo hello"},
             },
             {
+                "event": "llm_api_call",
+                "ts": (start + timedelta(seconds=14)).isoformat(),
+                "provider": "anthropic",
+                "model": "claude-haiku-4-5-20251001",
+                "duration_s": 1.0,
+                "input_tokens": 0,
+                "output_tokens": 100000,
+            },
+            {
                 "event": "agent_message",
                 "ts": (start + timedelta(seconds=15)).isoformat(),
                 "type": "final_message",
                 "message": "All done!",
-                "total_cost_usd": 0.50,
                 "num_turns": 1,
             },
             # SDK cleanup events that appear after the final_message
@@ -390,10 +396,6 @@ class TestParseSessionLog:
             {
                 "event": "thought",
                 "ts": (start + timedelta(seconds=15, milliseconds=3)).isoformat(),
-            },
-            {
-                "event": "llm_api_call",
-                "ts": (start + timedelta(seconds=15, milliseconds=4)).isoformat(),
             },
             # Periodic phonehome proxy requests (hours later)
             {
@@ -414,7 +416,7 @@ class TestParseSessionLog:
         session = parse_session_log(log_file)
         assert session.status == "waiting"
         assert session.last_agent_message == "All done!"
-        assert session.total_cost_usd == 0.50
+        assert abs(session.total_cost_usd - 0.50) < 0.001
 
     def test_nonexistent_file(self, tmp_path):
         session = parse_session_log(tmp_path / "does-not-exist.jsonl")
@@ -456,7 +458,6 @@ class TestParseSessionLog:
                 "ts": (start + timedelta(seconds=10)).isoformat(),
                 "type": "final_message",
                 "message": None,
-                "total_cost_usd": 0.1,
                 "num_turns": 1,
             },
         ]
