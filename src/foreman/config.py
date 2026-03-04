@@ -195,7 +195,7 @@ class MountConfig:
         object.__setattr__(self, "source", str(Path(self.source).expanduser()))
 
 
-@dataclass(frozen=True)
+@dataclass
 class ProfileConfig:
     template: str
     name: str = ""

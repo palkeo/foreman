@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
+import socket
 from typing import TYPE_CHECKING
 
 from foreman.proxy.rulesets_utils import maybe_reload_rules
@@ -98,3 +100,56 @@ def validate_tunnel_request(
         return f"Duplicate Content-Length headers: {cl_values}"
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# DNS resolution and private IP blocking
+# ---------------------------------------------------------------------------
+
+
+class HostResolutionError(Exception):
+    """DNS resolution failed for a hostname."""
+
+
+def is_private_ip(addr: str) -> bool:
+    """Return True if *addr* is a non-globally-routable IP address.
+
+    Covers loopback (127.x, ::1), RFC 1918 private ranges (10.x,
+    172.16-31.x, 192.168.x), link-local (169.254.x, fe80::/10),
+    ULA (fc00::/7), multicast, and other reserved ranges.
+
+    *addr* must be a valid IP address string (as returned by
+    ``resolve_host``).  Raises ``ValueError`` otherwise.
+    """
+    ip = ipaddress.ip_address(addr)
+    return not ip.is_global or ip.is_multicast
+
+
+def resolve_host(host: str) -> set[str]:
+    """Resolve *host* to a set of IP addresses.
+
+    IP literals (v4 or bracket-wrapped v6) return a single-element set
+    with brackets stripped.  Domain names are resolved via DNS and may
+    return multiple addresses (e.g. IPv6 + IPv4).
+
+    Raises ``HostResolutionError`` if DNS resolution fails.
+    """
+    try:
+        clean = host.strip("[]")
+        ipaddress.ip_address(clean)
+        return {clean}
+    except ValueError:
+        pass
+
+    try:
+        # type=SOCK_STREAM filters to TCP entries — without it, getaddrinfo
+        # returns one entry per (type, proto) combination (TCP, UDP, raw…)
+        # for the same IP, and we'd just be discarding the duplicates.
+        results = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise HostResolutionError(f"{host} could not be resolved") from exc
+
+    if not results:
+        raise HostResolutionError(f"{host} could not be resolved")
+
+    return {sockaddr[0] for _fam, _type, _proto, _canon, sockaddr in results}

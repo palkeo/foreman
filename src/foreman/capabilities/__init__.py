@@ -28,7 +28,7 @@ lifecycle in three ways:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -74,7 +74,15 @@ class RequestContext:
     body: bytes
     host: str
     port: int
-    extras: dict[str, Any] = field(default_factory=dict)
+    # Set by the relay before forwarding.  When the relay resolves DNS
+    # itself (no upstream proxy), it stores the IPs here so the TCP
+    # connection is pinned to the exact addresses that were checked for
+    # private-IP blocking (closing the DNS-rebinding TOCTOU window).
+    # Multiple addresses are tried in order (like socket.create_connection).
+    resolved_addrs: set[str] | None = None
+    # Set by the relay right before conn.request().  Capabilities read
+    # this in relay_response() to compute upstream round-trip time.
+    upstream_start: float = 0.0
 
 
 class Capability:

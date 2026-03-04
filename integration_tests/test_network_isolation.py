@@ -13,7 +13,6 @@ Requires:
 from __future__ import annotations
 
 import contextlib
-import json
 import time
 from unittest.mock import MagicMock
 
@@ -22,87 +21,16 @@ from fake_integration import FakeIntegration
 
 from foreman import incus
 from foreman.api import start_api_server
-from foreman.capabilities import build_capabilities
 from foreman.config import (
     Config,
     IncusConfig,
     ProfileConfig,
     ServerConfig,
 )
-from foreman.session import Session, SessionManager
+from foreman.session import Session, SessionManager, setup_instance
 
 TEMPLATE_NAME = "foreman-template-anthropic"
 
-
-def _pre_start_container(
-    profile: ProfileConfig,
-    config: Config,
-    session: Session,
-    session_manager: SessionManager,
-) -> None:
-    """Create and start a container with the same setup as run_session.
-
-    Caller must stop the container (via session.container_name).
-    """
-    container_name = session.container_name
-
-    session.capabilities = build_capabilities(profile, config)
-    bridge = incus.get_template_bridge(TEMPLATE_NAME)
-    bridge_ip = incus.get_bridge_ip(bridge)
-
-    incus.create_instance(TEMPLATE_NAME, container_name)
-    incus.harden_nic(container_name)
-
-    # Push /etc/foreman-secret so the phone-home service doesn't crash on startup
-    secret_data = json.dumps(
-        {
-            "secret": session.secret,
-            "host": bridge_ip,
-            "port": 0,  # dummy — we won't actually connect
-        }
-    )
-    incus.push_bytes(
-        container_name, secret_data.encode(), "/etc/foreman-secret", mode="0644"
-    )
-
-    session.api_base = f"http://{bridge_ip}:{config.server.port}"
-    from foreman.capabilities import SetupContext
-
-    ctx = SetupContext(
-        bridge_ip=bridge_ip,
-        session=session,
-        config=config,
-    )
-    for cap in session.capabilities:
-        cap.pre_start_container(ctx)
-
-    incus.start_instance(container_name)
-    incus.wait_for_agent(container_name, config.incus.timeout)
-    incus.wait_for_network(container_name, config.incus.timeout)
-
-    # Apply network restrictions AFTER DHCP completes — matching production
-    # ordering in session.py.  When an ACL is active, the nftables OUTPUT
-    # chain drops DHCP Offers from dnsmasq to the container (they aren't
-    # conntrack-related to the broadcast Discovery), preventing IPv4 setup.
-    if not profile.internet:
-        acl_name = incus.ensure_profile_acl("test", bridge)
-        incus.restrict_network(container_name, acl_name)
-        incus.block_dns(container_name)
-
-    # Push the MITM CA cert so HTTPS through the proxy is trusted.
-    from foreman.proxy.ca import CA_CONTAINER_PATH, get_ca
-
-    ca = get_ca()
-    incus.push_bytes(
-        container_name,
-        ca.ca_cert_pem,
-        CA_CONTAINER_PATH,
-        mode="0644",
-    )
-    incus.exec_command(container_name, ["update-ca-certificates"], timeout=30)
-
-    for cap in session.capabilities:
-        cap.post_start_container(ctx)
 
 
 @pytest.mark.parametrize(
@@ -147,7 +75,7 @@ def test_network_isolation(internet, expected_reachable):
         session_manager.register(session)
         container_name = session.container_name
 
-        _pre_start_container(profile, config, session, session_manager)
+        setup_instance(session, config)
 
         # Retry a few times: wait_for_network only checks for a default route,
         # but DNS resolution may not be ready immediately after boot.

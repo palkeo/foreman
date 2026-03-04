@@ -13,12 +13,16 @@ import http.client
 import logging
 import os
 import ssl
+import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from foreman.capabilities import RequestContext
 from foreman.proxy.allowlist import (
+    HostResolutionError,
+    is_private_ip,
     match_rule,
+    resolve_host,
     validate_tunnel_request,
 )
 from foreman.proxy.proxy_utils import (
@@ -289,6 +293,62 @@ def _get_upstream_proxy(
 # ---------------------------------------------------------------------------
 
 
+
+class _PinnedSSLContext(ssl.SSLContext):
+    """SSLContext that forces ``server_hostname`` for SNI and cert verification.
+
+    Used when connecting to a pre-resolved IP: the TCP socket targets
+    the IP address, but TLS must negotiate with the original hostname
+    for SNI and certificate validation.
+    """
+
+    _pinned_server_hostname: str
+
+    def wrap_socket(self, *args: Any, **kwargs: Any) -> ssl.SSLSocket:
+        kwargs["server_hostname"] = self._pinned_server_hostname
+        return super().wrap_socket(*args, **kwargs)
+
+
+def _connect_resolved(
+    addrs: set[str],
+    host: str,
+    port: int,
+    use_tls: bool,
+) -> http.client.HTTPConnection:
+    """Try connecting to each resolved address in order.
+
+    Mirrors ``socket.create_connection`` behaviour: tries each address
+    and raises the last error if none succeed.  For HTTPS, the original
+    *host* is used for SNI and cert verification via ``_PinnedSSLContext``.
+    """
+    tls_context: _PinnedSSLContext | None = None
+    if use_tls:
+        tls_context = _PinnedSSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        tls_context.load_default_certs()
+        # ssl.create_default_context() sets these, but we build
+        # the context by hand (to subclass it), so replicate them.
+        tls_context.verify_flags |= (
+            ssl.VERIFY_X509_PARTIAL_CHAIN | ssl.VERIFY_X509_STRICT
+        )
+        tls_context._pinned_server_hostname = host
+
+    last_exc: Exception | None = None
+    for addr in addrs:
+        if tls_context is None:
+            conn = http.client.HTTPConnection(addr, port, timeout=60)
+        else:
+            conn = http.client.HTTPSConnection(
+                addr, port, timeout=60, context=tls_context
+            )
+        try:
+            conn.connect()
+            return conn
+        except (ConnectionError, OSError) as exc:
+            last_exc = exc
+            conn.close()
+    raise last_exc  # type: ignore[misc]
+
+
 def forward_and_stream(
     writer: _ClientWriter,
     ctx: RequestContext,
@@ -323,9 +383,20 @@ def forward_and_stream(
     conn: http.client.HTTPConnection | None = None
     headers_sent = False
     try:
-        # Foreman-in-foreman: route upstream through the outer foreman's proxy.
         proxy = _get_upstream_proxy(host, use_tls)
-        if proxy is not None:
+        if proxy is None:
+            # Resolve the hostname up front.  If filter_and_forward
+            # already resolved (for the private-IP check), reuse that.
+            if ctx.resolved_addrs is None:
+                try:
+                    ctx.resolved_addrs = resolve_host(host)
+                except HostResolutionError as exc:
+                    writer.send_error(502, str(exc))
+                    return 0, -1, None
+
+            conn = _connect_resolved(ctx.resolved_addrs, host, port, use_tls)
+        else:
+            # Foreman-in-foreman: route through the outer foreman's proxy.
             proxy_host, proxy_port, proxy_headers = proxy
             if use_tls:
                 # CONNECT tunnel through the proxy, then TLS to target.
@@ -341,10 +412,6 @@ def forward_and_stream(
                 ctx.path = f"http://{host}:{port}{ctx.path}"
                 for hk, hv in proxy_headers.items():
                     ctx.headers[hk.lower()] = hv
-        elif use_tls:
-            conn = http.client.HTTPSConnection(host, port, timeout=60)
-        else:
-            conn = http.client.HTTPConnection(host, port, timeout=60)
 
         # Host is always forced to the actual target domain (non-negotiable).
         ctx.headers["host"] = host
@@ -353,6 +420,7 @@ def forward_and_stream(
         if "user-agent" not in ctx.headers:
             ctx.headers["user-agent"] = DEFAULT_USER_AGENT
 
+        ctx.upstream_start = time.monotonic()
         conn.request(
             ctx.method,
             ctx.path,
@@ -530,6 +598,30 @@ def filter_and_forward(
         )
         writer.send_error(403, f"Blocked: {ctx.method} {ctx.path} on {ctx.host}")
         return 0, -1, None
+
+    # Block requests to private/internal IPs when no explicit rule or
+    # capability matched.  Capabilities and rulesets are trusted: they
+    # explicitly opt in to specific hosts, so if a capability or rule
+    # points at a private IP that is intentional.  But for internet=True
+    # passthrough, we must prevent the agent from reaching the host,
+    # LAN, or other internal services through the proxy.
+    #
+    # We resolve the hostname here and store the result so that
+    # forward_and_stream can pin the connection to the same IP
+    # (closing the TOCTOU DNS-rebinding window).
+    if cap_instance is None and matched_rule is None:
+        try:
+            resolved_addrs = resolve_host(ctx.host)
+        except HostResolutionError as exc:
+            audit_log(allowed=False)
+            writer.send_error(403, str(exc))
+            return 0, -1, None
+        for addr in resolved_addrs:
+            if is_private_ip(addr):
+                audit_log(allowed=False)
+                writer.send_error(403, f"Blocked: {addr} is a private/internal address")
+                return 0, -1, None
+        ctx.resolved_addrs = resolved_addrs
 
     buffer_response = False
 

@@ -598,6 +598,97 @@ def _handle_session_end(session: Session) -> None:
         )
 
 
+
+
+# ---------------------------------------------------------------------------
+# Instance setup
+# ---------------------------------------------------------------------------
+
+
+def setup_instance(session: Session, config: Config) -> tuple[str, SetupContext]:
+    """Create, start, and configure the instance (container or VM) for a session.
+
+    Builds capabilities, creates the instance from the template, runs
+    pre/post-start hooks, sets up network restrictions and the MITM CA.
+
+    Returns ``(bridge_ip, setup_context)``.
+    """
+    from foreman.proxy.ca import CA_CONTAINER_PATH, get_ca
+
+    container_name = session.container_name
+
+    session.capabilities = build_capabilities(session.profile, config)
+
+    bridge = incus.get_template_bridge(session.profile.template)
+    bridge_ip = incus.get_bridge_ip(bridge)
+
+    logger.debug(
+        "Creating instance %s from template %s",
+        container_name,
+        session.profile.template,
+    )
+    incus.create_instance(session.profile.template, container_name)
+
+    session.api_base = f"http://{bridge_ip}:{config.server.port}"
+    ctx = SetupContext(
+        bridge_ip=bridge_ip,
+        session=session,
+        config=config,
+    )
+
+    for cap in session.capabilities:
+        cap.pre_start_container(ctx)
+
+    # Pass through /dev/kvm for nested virtualisation.  VMs already have
+    # /dev/kvm from the host, so this is only needed for containers that
+    # need to run VMs (e.g. via QEMU/KVM).
+    if session.profile.kvm and not incus.is_vm(container_name):
+        incus.add_unix_char_device(container_name, "kvm", "/dev/kvm")
+
+    incus.harden_nic(container_name)
+
+    incus.start_instance(container_name)
+    incus.wait_for_agent(container_name, config.incus.timeout)
+    incus.wait_for_network(container_name, config.incus.timeout)
+
+    if not session.profile.internet:
+        acl_name = incus.ensure_profile_acl(session.profile.name, bridge)
+        # Add ACL rules for capabilities that need direct network access.
+        for cap in session.capabilities:
+            for host, port in cap.network_allows():
+                incus.add_acl_egress_rule(acl_name, host, port)
+        incus.restrict_network(container_name, acl_name)
+        incus.block_dns(container_name)
+
+    # --- Core proxy setup (always-on) ---
+    # Push the MITM CA cert and update the container's trust store
+    # so all HTTPS traffic can flow through the transparent proxy.
+    ca = get_ca()
+    incus.push_bytes(
+        container_name,
+        ca.ca_cert_pem,
+        CA_CONTAINER_PATH,
+        mode="0644",
+    )
+    result = incus.exec_command(
+        container_name,
+        ["update-ca-certificates"],
+        timeout=30,
+    )
+    if result.returncode != 0:
+        logger.warning(
+            "update-ca-certificates failed in %s: %s",
+            container_name,
+            result.stderr,
+        )
+
+    # Run capability post-start hooks
+    for cap in session.capabilities:
+        cap.post_start_container(ctx)
+
+    return bridge_ip, ctx
+
+
 # ---------------------------------------------------------------------------
 # Session lifecycle
 # ---------------------------------------------------------------------------
@@ -635,74 +726,7 @@ def run_session(
         session.deadline = time.monotonic() + session.profile.max_runtime
         session.original_timeout = session.profile.max_runtime
 
-        session.capabilities = build_capabilities(session.profile, config)
-
-        bridge = incus.get_template_bridge(session.profile.template)
-        bridge_ip = incus.get_bridge_ip(bridge)
-
-        logger.debug(
-            "Creating container %s from template %s",
-            container_name,
-            session.profile.template,
-        )
-        incus.create_instance(session.profile.template, container_name)
-
-        session.api_base = f"http://{bridge_ip}:{config.server.port}"
-        ctx = SetupContext(
-            bridge_ip=bridge_ip,
-            session=session,
-            config=config,
-        )
-
-        for cap in session.capabilities:
-            cap.pre_start_container(ctx)
-
-        # Pass through /dev/kvm for nested virtualisation when enabled.
-        if session.profile.kvm and not incus.is_vm(container_name):
-            incus.add_unix_char_device(container_name, "kvm", "/dev/kvm")
-
-        incus.harden_nic(container_name)
-
-        incus.start_instance(container_name)
-        incus.wait_for_agent(container_name, config.incus.timeout)
-        incus.wait_for_network(container_name, config.incus.timeout)
-
-        if not session.profile.internet:
-            acl_name = incus.ensure_profile_acl(session.profile.name, bridge)
-            # Add ACL rules for capabilities that need direct network access.
-            for cap in session.capabilities:
-                for host, port in cap.network_allows():
-                    incus.add_acl_egress_rule(acl_name, host, port)
-            incus.restrict_network(container_name, acl_name)
-            incus.block_dns(container_name)
-
-        # --- Core proxy setup (always-on) ---
-        # Push the MITM CA cert and update the container's trust store
-        # so all HTTPS traffic can flow through the transparent proxy.
-        from foreman.proxy.ca import CA_CONTAINER_PATH, get_ca
-
-        ca = get_ca()
-        incus.push_bytes(
-            container_name,
-            ca.ca_cert_pem,
-            CA_CONTAINER_PATH,
-            mode="0644",
-        )
-        result = incus.exec_command(
-            container_name,
-            ["update-ca-certificates"],
-            timeout=30,
-        )
-        if result.returncode != 0:
-            logger.warning(
-                "update-ca-certificates failed in %s: %s",
-                container_name,
-                result.stderr,
-            )
-
-        # Run capability post-start hooks
-        for cap in session.capabilities:
-            cap.post_start_container(ctx)
+        bridge_ip, ctx = setup_instance(session, config)
 
         # Register callbacks before pushing the secret so that the channel
         # server can wire them in as soon as the container connects.
@@ -740,6 +764,8 @@ def run_session(
         session._instance_ready.set()
 
         # Build environment and prompt
+        from foreman.proxy.ca import CA_CONTAINER_PATH
+
         proxy_url = f"http://{session.secret}:x@{bridge_ip}:{config.server.port}"
         ca_path = CA_CONTAINER_PATH
 

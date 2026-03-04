@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import http.client
+import ssl
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -16,7 +18,10 @@ from foreman.config import (
     ServerConfig,
 )
 from foreman.proxy.allowlist import (
+    HostResolutionError,
+    is_private_ip,
     match_rule,
+    resolve_host,
     validate_tunnel_request,
 )
 from foreman.proxy.handlers import handle_plain_http_proxy
@@ -27,6 +32,19 @@ from foreman.proxy.relay import (
     read_http_request,
 )
 from foreman.session import Session
+
+
+@pytest.fixture(autouse=True)
+def _mock_relay_resolve_host():
+    """Prevent real DNS resolution in relay.forward_and_stream.
+
+    Tests that explicitly mock resolve_host override this fixture.
+    """
+    with patch(
+        "foreman.proxy.relay.resolve_host",
+        return_value={"93.184.216.34"},
+    ):
+        yield
 
 
 def _make_config() -> Config:
@@ -74,7 +92,10 @@ def _make_request_ctx(
     path: str = "/",
     headers: dict[str, str] | None = None,
     body: bytes = b"",
+    resolved_addrs: set[str] | None = None,
 ) -> RequestContext:
+    if resolved_addrs is None:
+        resolved_addrs = {"93.184.216.34"}
     return RequestContext(
         session=MagicMock(),
         method=method,
@@ -83,6 +104,7 @@ def _make_request_ctx(
         body=body,
         host=host,
         port=port,
+        resolved_addrs=resolved_addrs,
     )
 
 
@@ -647,8 +669,9 @@ class TestHandlePlainHttpProxy:
         handle_plain_http_proxy(handler)
         handler.send_response.assert_called_once_with(403)
 
+    @patch("foreman.proxy.relay._get_upstream_proxy", return_value=None)
     @patch("foreman.proxy.relay.http.client.HTTPConnection")
-    def test_forwards_allowed_request(self, mock_conn_cls):
+    def test_forwards_allowed_request(self, mock_conn_cls, _mock_proxy):
         """Allowed domain+path is forwarded to upstream."""
         handler = self._make_handler()
         resp = _mock_response(
@@ -662,15 +685,16 @@ class TestHandlePlainHttpProxy:
 
         handle_plain_http_proxy(handler)
 
-        # Should have connected to upstream via plain HTTP
-        mock_conn_cls.assert_called_once_with("deb.debian.org", 80, timeout=60)
+        # Should have connected to the resolved IP via plain HTTP
+        mock_conn_cls.assert_called_once_with("93.184.216.34", 80, timeout=60)
         conn_instance.request.assert_called_once()
 
         # Response sent back to client
         handler.send_response.assert_called_once_with(200, "OK")
 
+    @patch("foreman.proxy.relay._get_upstream_proxy", return_value=None)
     @patch("foreman.proxy.relay.http.client.HTTPConnection")
-    def test_audit_logs_allowed(self, mock_conn_cls):
+    def test_audit_logs_allowed(self, mock_conn_cls, _mock_proxy):
         """Allowed requests are audit-logged with allowed=True."""
         handler = self._make_handler()
         resp = _mock_response(
@@ -709,8 +733,11 @@ class TestHandlePlainHttpProxy:
             allowed=False,
         )
 
+    @patch("foreman.proxy.relay._get_upstream_proxy", return_value=None)
     @patch("foreman.proxy.relay.http.client.HTTPConnection")
-    def test_proxy_authorization_stripped_before_forward(self, mock_conn_cls):
+    def test_proxy_authorization_stripped_before_forward(
+        self, mock_conn_cls, _mock_proxy
+    ):
         """Proxy-Authorization must not leak to upstream."""
         header_dict = {
             "Proxy-Authorization": "Basic dGVzdC1zZWNyZXQ6eA==",
@@ -1235,3 +1262,330 @@ class TestCapabilityProxyHandlerDefaults:
             port=443,
         )
         assert cap.forward_request(ctx) is False
+
+
+# ---------------------------------------------------------------------------
+# Tests: resolve_host (DNS resolution)
+# ---------------------------------------------------------------------------
+
+
+class TestResolveHost:
+    """Tests for resolve_host() — hostname-to-IP resolution."""
+
+    def test_ipv4_literal_returned_directly(self):
+        assert resolve_host("8.8.8.8") == {"8.8.8.8"}
+
+    def test_ipv4_private_literal_returned_directly(self):
+        assert resolve_host("127.0.0.1") == {"127.0.0.1"}
+
+    def test_ipv6_literal_returned_directly(self):
+        assert resolve_host("::1") == {"::1"}
+
+    def test_bracket_wrapped_ipv6_strips_brackets(self):
+        assert resolve_host("[::1]") == {"::1"}
+        assert resolve_host("[fe80::1]") == {"fe80::1"}
+
+    @patch("foreman.proxy.allowlist.socket.getaddrinfo")
+    def test_domain_resolved_via_dns(self, mock_getaddrinfo):
+        mock_getaddrinfo.return_value = [
+            (2, 1, 6, "", ("93.184.216.34", 0)),
+        ]
+        assert resolve_host("example.com") == {"93.184.216.34"}
+        mock_getaddrinfo.assert_called_once()
+
+    @patch("foreman.proxy.allowlist.socket.getaddrinfo")
+    def test_dns_failure_raises(self, mock_getaddrinfo):
+        import socket
+
+        mock_getaddrinfo.side_effect = socket.gaierror("fail")
+        with pytest.raises(HostResolutionError, match="could not be resolved"):
+            resolve_host("nonexistent.example.com")
+
+    @patch("foreman.proxy.allowlist.socket.getaddrinfo")
+    def test_returns_all_addresses(self, mock_getaddrinfo):
+        mock_getaddrinfo.return_value = [
+            (2, 1, 6, "", ("1.2.3.4", 0)),
+            (10, 1, 6, "", ("::1", 0, 0, 0)),
+            (2, 1, 6, "", ("5.6.7.8", 0)),
+        ]
+        assert resolve_host("multi.example.com") == {"1.2.3.4", "::1", "5.6.7.8"}
+
+    @patch("foreman.proxy.allowlist.socket.getaddrinfo")
+    def test_deduplicates_addresses(self, mock_getaddrinfo):
+        mock_getaddrinfo.return_value = [
+            (2, 1, 6, "", ("1.2.3.4", 0)),
+            (2, 1, 6, "", ("1.2.3.4", 0)),
+            (2, 1, 6, "", ("5.6.7.8", 0)),
+        ]
+        assert resolve_host("dup.example.com") == {"1.2.3.4", "5.6.7.8"}
+
+
+# ---------------------------------------------------------------------------
+# Tests: is_private_ip (private/internal IP blocking)
+# ---------------------------------------------------------------------------
+
+
+class TestIsPrivateIP:
+    """Tests for is_private_ip() — detect non-globally-routable IPs."""
+
+    def test_ipv4_loopback(self):
+        assert is_private_ip("127.0.0.1")
+        assert is_private_ip("127.255.255.255")
+
+    def test_ipv4_rfc1918(self):
+        assert is_private_ip("10.0.0.1")
+        assert is_private_ip("10.255.255.255")
+        assert is_private_ip("172.16.0.1")
+        assert is_private_ip("172.31.255.255")
+        assert is_private_ip("192.168.0.1")
+        assert is_private_ip("192.168.255.255")
+
+    def test_ipv4_link_local(self):
+        assert is_private_ip("169.254.0.1")
+        assert is_private_ip("169.254.169.254")
+
+    def test_ipv4_zero(self):
+        assert is_private_ip("0.0.0.0")
+
+    def test_ipv6_loopback(self):
+        assert is_private_ip("::1")
+
+    def test_ipv6_link_local(self):
+        assert is_private_ip("fe80::1")
+
+    def test_ipv6_ula(self):
+        assert is_private_ip("fd00::1")
+
+    def test_multicast(self):
+        assert is_private_ip("224.0.0.1")
+        assert is_private_ip("239.255.255.250")
+
+    def test_ipv4_mapped_ipv6(self):
+        assert is_private_ip("::ffff:127.0.0.1")
+        assert is_private_ip("::ffff:10.0.0.1")
+
+    def test_public_ipv4(self):
+        assert not is_private_ip("8.8.8.8")
+        assert not is_private_ip("93.184.216.34")
+
+    def test_public_ipv6(self):
+        assert not is_private_ip("2001:4860:4860::8888")
+
+
+# ---------------------------------------------------------------------------
+# Tests: filter_and_forward blocks private IPs for internet=True
+# ---------------------------------------------------------------------------
+
+
+class TestFilterAndForwardPrivateIPBlocking:
+    """Verify that filter_and_forward blocks private IPs."""
+
+    @patch("foreman.proxy.relay.is_private_ip")
+    @patch("foreman.proxy.relay.resolve_host")
+    @patch("foreman.proxy.relay.forward_and_stream")
+    def test_internet_true_blocks_private_ip(
+        self, mock_fwd, mock_resolve, mock_is_private
+    ):
+        """internet=True with no rule match blocks private IPs."""
+        mock_resolve.return_value = {"127.0.0.1"}
+        mock_is_private.return_value = True
+
+        from foreman.proxy.relay import HandlerWriter, filter_and_forward
+
+        session = _make_session(profile=ProfileConfig(template="test", internet=True))
+        ctx = RequestContext(
+            session=session,
+            method="GET",
+            path="/",
+            headers={},
+            body=b"",
+            host="127.0.0.1",
+            port=80,
+        )
+        writer = MagicMock(spec=HandlerWriter)
+        status, nbytes, _body = filter_and_forward(writer, ctx, use_tls=False)
+
+        assert status == 0
+        assert nbytes == -1
+        writer.send_error.assert_called_once()
+        assert "private" in writer.send_error.call_args[0][1].lower()
+        mock_fwd.assert_not_called()
+        session.audit_log.log.assert_called()
+
+    @patch("foreman.proxy.relay.resolve_host")
+    @patch("foreman.proxy.relay.forward_and_stream")
+    def test_internet_true_allows_public_ip(self, mock_fwd, mock_resolve):
+        """internet=True with no rule match allows public IPs."""
+        mock_resolve.return_value = {"93.184.216.34"}
+        mock_fwd.return_value = (200, 100, None)
+
+        from foreman.proxy.relay import HandlerWriter, filter_and_forward
+
+        session = _make_session(profile=ProfileConfig(template="test", internet=True))
+        ctx = RequestContext(
+            session=session,
+            method="GET",
+            path="/",
+            headers={},
+            body=b"",
+            host="example.com",
+            port=443,
+        )
+        writer = MagicMock(spec=HandlerWriter)
+        status, _nbytes, _body = filter_and_forward(writer, ctx, use_tls=True)
+
+        assert status == 200
+        assert ctx.resolved_addrs == {"93.184.216.34"}
+        mock_fwd.assert_called_once()
+
+    @patch("foreman.proxy.relay.resolve_host")
+    @patch("foreman.proxy.relay.forward_and_stream")
+    def test_dns_failure_blocks_unmatched(self, mock_fwd, mock_resolve):
+        """DNS failure blocks unmatched internet=True requests."""
+        mock_resolve.side_effect = HostResolutionError(
+            "evil.example.com could not be resolved"
+        )
+
+        from foreman.proxy.relay import HandlerWriter, filter_and_forward
+
+        session = _make_session(profile=ProfileConfig(template="test", internet=True))
+        ctx = RequestContext(
+            session=session,
+            method="GET",
+            path="/",
+            headers={},
+            body=b"",
+            host="evil.example.com",
+            port=443,
+        )
+        writer = MagicMock(spec=HandlerWriter)
+        status, nbytes, _body = filter_and_forward(writer, ctx, use_tls=True)
+
+        assert status == 0
+        assert nbytes == -1
+        mock_fwd.assert_not_called()
+
+    @patch("foreman.proxy.relay.is_private_ip")
+    @patch("foreman.proxy.relay.forward_and_stream")
+    def test_matched_rule_skips_private_ip_check(self, mock_fwd, mock_is_private):
+        """A ruleset rule match skips the private IP check."""
+        mock_fwd.return_value = (200, 50, None)
+
+        from foreman.proxy.relay import HandlerWriter, filter_and_forward
+
+        session = _make_session(
+            profile=ProfileConfig(
+                template="test",
+                internet=True,
+                http_proxy=HttpProxyConfig(
+                    rules=(HttpProxyRule(domain_glob="10.0.0.5"),)
+                ),
+            )
+        )
+        ctx = RequestContext(
+            session=session,
+            method="GET",
+            path="/api",
+            headers={},
+            body=b"",
+            host="10.0.0.5",
+            port=80,
+        )
+        writer = MagicMock(spec=HandlerWriter)
+        status, _nbytes, _body = filter_and_forward(writer, ctx, use_tls=False)
+
+        assert status == 200
+        mock_is_private.assert_not_called()
+
+    @patch("foreman.proxy.relay.is_private_ip")
+    @patch("foreman.proxy.relay.forward_and_stream")
+    def test_capability_match_skips_private_ip_check(self, mock_fwd, mock_is_private):
+        """A capability match skips the private IP check."""
+        mock_fwd.return_value = (200, 50, None)
+
+        from foreman.proxy.relay import HandlerWriter, filter_and_forward
+
+        session = _make_session(profile=ProfileConfig(template="test", internet=True))
+        cap = MagicMock()
+        cap.matches.return_value = True
+        cap.forward_request.return_value = False
+        cap.relay_response.return_value = None
+        session.capabilities = [cap]
+
+        ctx = RequestContext(
+            session=session,
+            method="GET",
+            path="/",
+            headers={},
+            body=b"",
+            host="10.0.0.1",
+            port=443,
+        )
+        writer = MagicMock(spec=HandlerWriter)
+        status, _nbytes, _body = filter_and_forward(writer, ctx, use_tls=True)
+
+        assert status == 200
+        mock_is_private.assert_not_called()
+
+    @patch("foreman.proxy.relay.is_private_ip")
+    @patch("foreman.proxy.relay.resolve_host")
+    def test_internet_false_blocks_before_private_check(
+        self, mock_resolve, mock_is_private
+    ):
+        """internet=False blocks at the allowlist level first."""
+        from foreman.proxy.relay import HandlerWriter, filter_and_forward
+
+        session = _make_session(profile=ProfileConfig(template="test", internet=False))
+        ctx = RequestContext(
+            session=session,
+            method="GET",
+            path="/",
+            headers={},
+            body=b"",
+            host="evil.com",
+            port=443,
+        )
+        writer = MagicMock(spec=HandlerWriter)
+        status, nbytes, _body = filter_and_forward(writer, ctx, use_tls=True)
+
+        assert status == 0
+        assert nbytes == -1
+        mock_resolve.assert_not_called()
+        mock_is_private.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Tests: _PinnedSSLContext and always-resolve behavior
+# ---------------------------------------------------------------------------
+
+
+class TestPinnedSSLContext:
+    """Verify that _PinnedSSLContext forces the correct server_hostname."""
+
+    def test_forces_server_hostname(self):
+        """wrap_socket receives the pinned hostname, not the resolved IP."""
+        from foreman.proxy.relay import _PinnedSSLContext
+
+        context = _PinnedSSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_default_certs()
+        context._pinned_server_hostname = "example.com"
+
+        with patch.object(
+            ssl.SSLContext, "wrap_socket", return_value=MagicMock()
+        ) as mock_wrap:
+            sock = MagicMock()
+            context.wrap_socket(sock, server_hostname="93.184.216.34")
+            mock_wrap.assert_called_once()
+            assert mock_wrap.call_args[1]["server_hostname"] == "example.com"
+
+    def test_https_connection_uses_pinned_context(self):
+        """HTTPSConnection created with resolved IP + pinned context."""
+        from foreman.proxy.relay import _PinnedSSLContext
+
+        context = _PinnedSSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_default_certs()
+        context._pinned_server_hostname = "example.com"
+
+        conn = http.client.HTTPSConnection("93.184.216.34", 443, context=context)
+        assert conn.host == "93.184.216.34"
+        assert conn._context._pinned_server_hostname == "example.com"

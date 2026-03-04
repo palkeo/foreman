@@ -89,7 +89,6 @@ class AnthropicCapability(Capability):
         ctx.headers.clear()
         ctx.headers.update(filtered)
 
-        ctx.extras["upstream_start"] = time.monotonic()
         return True
 
     def relay_response(
@@ -100,7 +99,7 @@ class AnthropicCapability(Capability):
         response_bytes: int,
     ) -> None:
         """Log LLM response: thoughts, tool calls, token usage."""
-        api_duration = time.monotonic() - ctx.extras.get("upstream_start", 0.0)
+        api_duration = time.monotonic() - ctx.upstream_start
         resp_body = response_body or b""
 
         logger.debug(
