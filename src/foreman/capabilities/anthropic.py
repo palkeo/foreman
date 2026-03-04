@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 from foreman.capabilities import Capability, RequestContext, SetupContext
 from foreman.capabilities.llm_logging_utils import (
+    body_preview,
     extract_model,
     log_llm_api_call,
     log_tool_use,
@@ -60,10 +61,10 @@ class AnthropicCapability(Capability):
         api_key = self.config.get_api_key()
 
         logger.debug(
-            "LLM proxy request for %s: path=%s\n%s",
+            "LLM proxy request for %s: path=%s %s",
             ctx.session.name,
             ctx.path,
-            ctx.body.decode(errors="replace"),
+            body_preview(ctx.body),
         )
 
         # Forward relevant client headers
@@ -103,10 +104,10 @@ class AnthropicCapability(Capability):
         resp_body = response_body or b""
 
         logger.debug(
-            "LLM proxy response for %s: status=%d\n%s",
+            "LLM proxy response for %s: status=%d %s",
             ctx.session.name,
             status,
-            resp_body.decode(errors="replace"),
+            body_preview(resp_body),
         )
 
         # Log assistant thoughts/tool calls from the main conversation.

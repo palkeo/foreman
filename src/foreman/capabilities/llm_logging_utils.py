@@ -14,6 +14,10 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# Set to True to log full request/response bodies for LLM API calls.
+# When False (the default), bodies are truncated to a short preview.
+LOG_FULL_BODY = False
+
 
 def truncate(text: str, length: int) -> str:
     """Flatten newlines and truncate for single-line log output."""
@@ -21,6 +25,18 @@ def truncate(text: str, length: int) -> str:
     if len(flat) > length:
         return flat[:length] + "..."
     return flat
+
+
+def body_preview(raw: bytes) -> str:
+    """Decode a request/response body for logging.
+
+    Returns the full text when ``LOG_FULL_BODY`` is enabled, otherwise
+    only the first 16 characters.
+    """
+    text = raw.decode(errors="replace")
+    if LOG_FULL_BODY:
+        return text
+    return truncate(text, 16)
 
 
 def log_tool_use(session: Any, name: str, inp: dict) -> None:

@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from foreman.capabilities import Capability, RequestContext, SetupContext
 from foreman.capabilities.llm_logging_utils import (
+    body_preview,
     extract_model,
     log_llm_api_call,
     log_tool_use,
@@ -58,11 +59,11 @@ class OpenAICapability(Capability):
         ctx.headers["authorization"] = f"Bearer {self.config.api_key}"
 
         logger.debug(
-            "OpenAI proxy request for %s: %s %s\n%s",
+            "OpenAI proxy request for %s: %s %s %s",
             ctx.session.name,
             ctx.method,
             ctx.path,
-            ctx.body.decode(errors="replace"),
+            body_preview(ctx.body),
         )
 
         ctx.extras["upstream_start"] = time.monotonic()
@@ -80,10 +81,10 @@ class OpenAICapability(Capability):
         resp_body = response_body or b""
 
         logger.debug(
-            "OpenAI proxy response for %s: status=%d\n%s",
+            "OpenAI proxy response for %s: status=%d %s",
             ctx.session.name,
             status,
-            resp_body.decode(errors="replace"),
+            body_preview(resp_body),
         )
 
         # Log main conversation requests (those with tools or model set)
