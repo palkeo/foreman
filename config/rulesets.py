@@ -55,13 +55,20 @@ BUILTIN_RULESETS: dict[str, tuple[HttpProxyRule, ...]] = {
         ),
     ),
     "docker": (
+        # Docker Hub requires a Bearer token even for public/anonymous pulls.
+        # The token is obtained from auth.docker.io and then sent as
+        # "Authorization: Bearer <token>" to registry-1.docker.io.
+        # Without forwarding it, the registry returns 401 for every request.
         HttpProxyRule(
             domain_glob="registry-1.docker.io",
+            path_regex="/v2/.*",
             extra_headers=["authorization"],
         ),
+        # Anonymous token endpoint — no credentials forwarded here.
         HttpProxyRule(
             domain_glob="auth.docker.io",
         ),
+        # CDN targets for blob download redirects.
         HttpProxyRule(
             domain_glob="production.cloudflare.docker.com",
         ),
