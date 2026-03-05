@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+TIMEOUT = 600
+
 # ---------------------------------------------------------------------------
 # Size limits
 # ---------------------------------------------------------------------------
@@ -242,9 +244,9 @@ def fetch_upstream(
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
 
     conn = (
-        http.client.HTTPSConnection(host, port, timeout=60)
+        http.client.HTTPSConnection(host, port, timeout=TIMEOUT)
         if parsed.scheme == "https"
-        else http.client.HTTPConnection(host, port, timeout=60)
+        else http.client.HTTPConnection(host, port, timeout=TIMEOUT)
     )
     try:
         conn.request(method, path, body=body, headers=headers)
@@ -357,9 +359,9 @@ def stream_upstream(
     headers_sent = False
     try:
         conn = (
-            http.client.HTTPSConnection(host, port, timeout=60)
+            http.client.HTTPSConnection(host, port, timeout=TIMEOUT)
             if parsed.scheme == "https"
-            else http.client.HTTPConnection(host, port, timeout=60)
+            else http.client.HTTPConnection(host, port, timeout=TIMEOUT)
         )
         conn.request(method, path, body=body, headers=headers)
         resp = conn.getresponse()

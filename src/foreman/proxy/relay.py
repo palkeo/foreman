@@ -335,10 +335,10 @@ def _connect_resolved(
     last_exc: Exception | None = None
     for addr in addrs:
         if tls_context is None:
-            conn = http.client.HTTPConnection(addr, port, timeout=60)
+            conn = http.client.HTTPConnection(addr, port, timeout=TIMEOUT)
         else:
             conn = http.client.HTTPSConnection(
-                addr, port, timeout=60, context=tls_context
+                addr, port, timeout=TIMEOUT, context=tls_context
             )
         try:
             conn.connect()
@@ -403,12 +403,12 @@ def forward_and_stream(
                 conn = http.client.HTTPSConnection(
                     proxy_host,
                     proxy_port,
-                    timeout=60,
+                    timeout=TIMEOUT,
                 )
                 conn.set_tunnel(host, port, headers=proxy_headers)
             else:
                 # Plain HTTP through proxy: connect to proxy, use absolute URL.
-                conn = http.client.HTTPConnection(proxy_host, proxy_port, timeout=60)
+                conn = http.client.HTTPConnection(proxy_host, proxy_port, timeout=TIMEOUT)
                 ctx.path = f"http://{host}:{port}{ctx.path}"
                 for hk, hv in proxy_headers.items():
                     ctx.headers[hk.lower()] = hv
