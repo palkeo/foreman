@@ -151,8 +151,8 @@ def _save_memory(
         difflib.unified_diff(
             old_content.splitlines(keepends=True),
             content.splitlines(keepends=True),
-            fromfile="memory.md (before)",
-            tofile="memory.md (after)",
+            fromfile=f"{filename} (before)",
+            tofile=f"{filename} (after)",
         )
     )
 
