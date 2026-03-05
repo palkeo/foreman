@@ -21,7 +21,7 @@ Read the [blog post](https://www.palkeo.com/en/blog/foreman.html) for a high-lev
 
 ### Sessions & Lifecycle
 
-Sessions are ephemeral instances (container or VMs). Each session has an associated name (`default-web-84`) and ephemeral secret. The secret is used to authenticate to foreman.
+Sessions are ephemeral instances (container or VMs). Each session has an associated name (`default-web-84`) and ephemeral secret. The secret is used to authenticate to Foreman.
 
 Each session runs in an ephemeral Incus instance, and is started by an integration, generally when a bot is pinged.
 
@@ -80,13 +80,13 @@ We recommend using different profiles, for example:
  - open: which has internet access but no access to sensitive data.
  - restricted: which has no internet access, but can read sensitive data (only read).
 
-You only have to pick the correct profile. In case of prompt injections:
+You only have to pick the correct profile when initiating a new session. In case of prompt injections:
  - the open profile can exfiltrate data, but the private data it accessed is logged, and it has no access to sensitive data.
  - the restricted profile cannot exfiltrate any data. It can only post it through the integration, or a capability it has access to.
 
 ### Known issues
 
-By design, foreman has root access on the host, it's needed to run containers.
+By design, Foreman has root access on the host, it's needed to run containers.
 
 The risk of side-channels for restricted profiles will always exist in some form. You can probably exfiltrate bits by cloning a github repo and counting the number of `clones` it had.
 
@@ -129,6 +129,13 @@ See the `config/` directory for example configuration files.
 
 We recommend that you configure a single profile with the anthropic session runner (you will need an API key), and configure the web interface. And then you should ask agents about the codebase and what you want to do next.
 
+With the default config, to get started you will need to create a `~/.config/foreman/secrets.toml` file, with:
+
+```toml
+anthropic_api_key = "your-api-key"
+web_server = "your-password"
+```
+
 ### Running
 
 ```bash
@@ -138,7 +145,7 @@ foreman -v DEBUG               # verbose logging
 
 ### Dashboard
 
-A standalone, read-only web dashboard for monitoring all active and recent sessions at a glance. It reads the JSONL session logs directly — no changes to foreman itself are needed.
+A standalone, read-only web dashboard for monitoring all active and recent sessions at a glance. It reads the JSONL session logs directly — no changes to Foreman itself are needed.
 
 ```bash
 uv run foreman-dashboard
