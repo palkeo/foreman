@@ -26,6 +26,8 @@ from foreman.proxy.allowlist import (
     validate_tunnel_request,
 )
 from foreman.proxy.proxy_utils import (
+    STREAM_CHUNK_SIZE,
+    TIMEOUT,
     parse_content_length,
     stream_response_body,
 )
@@ -586,7 +588,7 @@ def filter_and_forward(
     cap_instance = find_matching_capability(session, ctx.host, ctx.method, ctx.path)
     matched_rule = (
         match_rule(config, ctx.host, ctx.method, ctx.path)
-        if cap_instance is None and not session.profile.internet
+        if cap_instance is None
         else None
     )
 
@@ -615,12 +617,24 @@ def filter_and_forward(
         try:
             resolved_addrs = resolve_host(ctx.host)
         except HostResolutionError as exc:
-            audit_log(allowed=False)
+            session.audit_log.log(
+                "http_proxy_request",
+                host=ctx.host,
+                method=ctx.method,
+                path=ctx.path,
+                allowed=False,
+            )
             writer.send_error(403, str(exc))
             return 0, -1, None
         for addr in resolved_addrs:
             if is_private_ip(addr):
-                audit_log(allowed=False)
+                session.audit_log.log(
+                    "http_proxy_request",
+                    host=ctx.host,
+                    method=ctx.method,
+                    path=ctx.path,
+                    allowed=False,
+                )
                 writer.send_error(403, f"Blocked: {addr} is a private/internal address")
                 return 0, -1, None
         ctx.resolved_addrs = resolved_addrs
