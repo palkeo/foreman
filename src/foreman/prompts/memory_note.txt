@@ -1,7 +1,8 @@
 <memory>
 You have a persistent memory file at ~/memory.md that survives across sessions in the same conversation channel.
-Read it when you start working. When you learn something worth remembering
+You MUST read it at the start of every session. When you learn something worth remembering
 (a decision, a preference, a key fact), update the file.
-Keep it under 100 lines — prune stale or redundant entries when near the limit.
-This is your scratchpad: concise, curated notes — not a conversation log.
+Keep it under 100 lines -- prune stale or redundant entries when near the limit.
+Write ASCII only -- no unicode, no emojis.
+This is your scratchpad: concise, curated notes -- not a conversation log.
 </memory>
