@@ -711,6 +711,7 @@ def run_session(
     """
     container_name = session.container_name
     channel_server = session_manager.channel_server
+    ctx: SetupContext | None = None
     session.audit_log.log(
         "session_start",
         name=session.name,
@@ -879,6 +880,17 @@ def run_session(
         # Ensure _instance_ready is set even on failure, so integrations
         # that block on it don't hang for the full timeout.
         session._instance_ready.set()
+        if ctx is not None:
+            for cap in session.capabilities:
+                try:
+                    cap.on_session_end(ctx)
+                except Exception:
+                    logger.debug(
+                        "[%s] %s.on_session_end failed",
+                        session.name,
+                        type(cap).__name__,
+                        exc_info=True,
+                    )
         try:
             session.integration.on_session_end(session)
         except Exception:

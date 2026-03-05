@@ -33,6 +33,7 @@ profiles = {
         "mount": [_logs_mount, _skills_mount],
         "capabilities": {
             "anthropic": {"type": "anthropic"},
+            "memory": {"type": "memory"},
             "forgejo": {
                 "type": "forgejo",
                 "user": "foreman-restricted",
@@ -49,6 +50,7 @@ profiles = {
         "mount": [_skills_mount],
         "capabilities": {
             "anthropic": {"type": "anthropic"},
+            "memory": {"type": "memory"},
             "forgejo": {
                 "type": "forgejo",
                 "user": "foreman-open",

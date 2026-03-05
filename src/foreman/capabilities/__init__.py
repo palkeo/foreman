@@ -109,6 +109,13 @@ class Capability:
         """Return extra prompt notes for the agent."""
         return ""
 
+    def on_session_end(self, ctx: SetupContext) -> None:
+        """Called during session teardown, before the container is destroyed.
+
+        Override to pull files from the container, persist state, etc.
+        The container is still alive at this point.
+        """
+
     def rewrite_outgoing(self, body: str, *, proxy_base: str) -> str:
         """Rewrite outgoing message body (e.g. replace proxy URLs)."""
         return body
@@ -220,6 +227,7 @@ def _get_capability_types() -> dict[str, type[Capability]]:
     from foreman.capabilities.allow_egress import AllowEgressCapability
     from foreman.capabilities.anthropic import AnthropicCapability
     from foreman.capabilities.auth_proxy import AuthProxyCapability
+    from foreman.capabilities.memory import MemoryCapability
     from foreman.capabilities.openai import OpenAICapability
     from foreman.capabilities.forgejo import ForgejoCapability
 
@@ -227,6 +235,7 @@ def _get_capability_types() -> dict[str, type[Capability]]:
         "anthropic": AnthropicCapability,
         "auth_proxy": AuthProxyCapability,
         "allow_egress": AllowEgressCapability,
+        "memory": MemoryCapability,
         "openai": OpenAICapability,
         "forgejo": ForgejoCapability,
     }

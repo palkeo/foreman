@@ -1,0 +1,7 @@
+<memory>
+You have a persistent memory file at ~/memory.md that survives across sessions in the same conversation channel.
+Read it when you start working. When you learn something worth remembering
+(a decision, a preference, a key fact), update the file.
+Keep it under 100 lines — prune stale or redundant entries when near the limit.
+This is your scratchpad: concise, curated notes — not a conversation log.
+</memory>

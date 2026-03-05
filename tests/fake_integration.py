@@ -7,6 +7,7 @@ stub implementations.  Captures replies as plain strings.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from foreman.api import start_api_server
@@ -147,6 +148,8 @@ def run_agent_task(
     stop_when=None,
     verbosity: Verbosity = Verbosity.SHOW_FINAL,
     context_messages: list[FakeMessage] | None = None,
+    data_root: Path | None = None,
+    key: tuple[str, ...] = ("test",),
 ) -> list[str]:
     """Run a real agent in a container and return its replies.
 
@@ -156,6 +159,11 @@ def run_agent_task(
     *context_messages*, if given, are serialized to ``/etc/context.json``
     inside the container — the same file that holds conversation history
     in real integration sessions.
+
+    *data_root*, if given, overrides the default foreman data directory.
+    Useful for testing features that persist state (e.g. memory).
+
+    *key* is the session dedup key (default: ``("test",)``).
     """
     integration = FakeIntegration(
         task_text=task_text,
@@ -172,15 +180,18 @@ def run_agent_task(
     session_manager.channel_server = channel_server
 
     try:
-        config = Config(
-            profiles={"test": profile},
-            integrations=[],
-            incus=IncusConfig(timeout=120),
-            server=ServerConfig(port=api_port, channel_port=channel_server.port),
-        )
+        config_kwargs: dict[str, Any] = {
+            "profiles": {"test": profile},
+            "integrations": [],
+            "incus": IncusConfig(timeout=120),
+            "server": ServerConfig(port=api_port, channel_port=channel_server.port),
+        }
+        if data_root is not None:
+            config_kwargs["data_root"] = data_root
+        config = Config(**config_kwargs)
         session = Session(
             name=session_name,
-            key=("test",),
+            key=key,
             reply_handle=None,
             integration=integration,
             profile=profile,
