@@ -6,8 +6,38 @@ proxy capabilities, and agent interactions with external services.
 
 ## Quick Start
 
-If you have a working foreman installation on the host, you can run
-integration tests directly:
+### Prerequisites
+
+1. **Incus** installed, with your user in the `incus-admin` group:
+   ```bash
+   sudo usermod -a -G incus-admin $USER
+   # Log out and back in, or use `sg incus-admin -c "..."`
+   ```
+
+2. **Template containers** built (`foreman-template-base` and
+   `foreman-template-anthropic`).  See `incus_templates/` for build
+   scripts.
+
+3. **`br_netfilter` kernel module** loaded (required by the NIC
+   hardening tests):
+   ```bash
+   sudo modprobe br_netfilter
+   ```
+
+4. **Secrets file** at `~/.config/foreman/secrets.toml` with at least
+   an Anthropic API key:
+   ```toml
+   anthropic_api_key = "sk-ant-..."
+   ```
+   The example `config/profiles.py` references `secrets["anthropic_api_key"]`.
+   Any other keys referenced by your `config/integrations.py` (e.g.
+   `web_server`) must also be present, even as dummy values.
+
+5. **Config profiles** must be consistent — every profile name
+   referenced in `config/integrations.py` must exist in
+   `config/profiles.py`.
+
+### Running
 
 ```bash
 pytest integration_tests/ -v --log-cli-level=INFO
@@ -112,6 +142,11 @@ sg incus-admin -c "incus list"
 Previous runs as root may have created log files owned by root:
 ```bash
 sudo chown -R $USER:$USER ~/.local/share/foreman/logs/
+```
+
+**NIC hardening tests fail with `br_netfilter` error:**
+```bash
+sudo modprobe br_netfilter
 ```
 
 **Template build fails:**
