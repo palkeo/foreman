@@ -225,7 +225,7 @@ class MemoryCapability(Capability):
         diff = _save_memory(
             memory_root,
             ctx.session.key,
-            raw.decode("ascii", errors="replace").replace('\ufffd', '?'),
+            raw.decode("ascii", errors="replace").replace("\ufffd", "?"),
             ctx.session.name,
         )
         if diff:

@@ -686,7 +686,7 @@ class TestHandlePlainHttpProxy:
         handle_plain_http_proxy(handler)
 
         # Should have connected to the resolved IP via plain HTTP
-        mock_conn_cls.assert_called_once_with("93.184.216.34", 80, timeout=60)
+        mock_conn_cls.assert_called_once_with("93.184.216.34", 80, timeout=600)
         conn_instance.request.assert_called_once()
 
         # Response sent back to client

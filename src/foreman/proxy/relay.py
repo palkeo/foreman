@@ -408,7 +408,9 @@ def forward_and_stream(
                 conn.set_tunnel(host, port, headers=proxy_headers)
             else:
                 # Plain HTTP through proxy: connect to proxy, use absolute URL.
-                conn = http.client.HTTPConnection(proxy_host, proxy_port, timeout=TIMEOUT)
+                conn = http.client.HTTPConnection(
+                    proxy_host, proxy_port, timeout=TIMEOUT
+                )
                 ctx.path = f"http://{host}:{port}{ctx.path}"
                 for hk, hv in proxy_headers.items():
                     ctx.headers[hk.lower()] = hv
