@@ -1,0 +1,6 @@
+SYSTEM WARNING: This session has been active for too long and will be killed in {remaining} seconds.
+
+If you have unsaved work on disk or unfinished business, you probably want to take action: `git push` somewhere, send a message to let the user know or let them know they can send `/runtime-extension`, etc...
+
+However, if no data would be lost and there is no unfinished business, you should end the session:
+  curl -s -X POST -H "Authorization: Bearer $SECRET" -H "Content-Type: application/json" -d '{{"reason": "no pending work"}}' $FOREMAN_SESSION_URL/shutdown

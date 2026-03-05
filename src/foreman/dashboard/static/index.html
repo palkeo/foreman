@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Foreman Dashboard</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="header">
+    <h1><span class="dot" id="status-dot"></span> Foreman Dashboard</h1>
+    <div class="stats-bar" id="stats-bar">
+      <div class="stat"><span class="num" id="stat-active">-</span> active</div>
+      <div class="stat"><span class="num" id="stat-waiting">-</span> needs you</div>
+      <div class="stat"><span class="num" id="stat-idle">-</span> idle</div>
+      <div class="stat"><span class="num" id="stat-completed">-</span> completed</div>
+      <div class="stat" style="color:#afb8c1"><span class="num" style="color:#8c959f" id="stat-cost">-</span> cost</div>
+    </div>
+  </div>
+
+  <div class="filters">
+    <label>User:</label>
+    <select id="filter-user">
+      <option value="">All users</option>
+    </select>
+    <label style="margin-left: 8px;">Status:</label>
+    <select id="filter-status">
+      <option value="all" selected>All</option>
+      <option value="active">Active</option>
+      <option value="waiting">Needs input</option>
+      <option value="idle">Idle</option>
+      <option value="completed">Completed</option>
+    </select>
+    <input type="text" id="filter-search" placeholder="Search sessions..." style="margin-left: auto; width: 200px;">
+  </div>
+
+  <div id="dashboard-content">
+    <div class="loading">Loading sessions...</div>
+  </div>
+
+  <div class="detail-page" id="detail-page" style="display:none">
+    <div class="detail-header">
+      <div>
+        <a href="/" class="detail-back" id="detail-back">&larr; Back to dashboard</a>
+        <h2 id="detail-title">Session</h2>
+        <div class="detail-meta" id="detail-meta"></div>
+      </div>
+    </div>
+    <div class="detail-body" id="detail-body">
+      <div class="loading">Loading...</div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

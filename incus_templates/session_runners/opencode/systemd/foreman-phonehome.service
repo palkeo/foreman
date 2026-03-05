@@ -1,0 +1,14 @@
+[Unit]
+Description=Foreman Phone Home Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=user
+WorkingDirectory=/home/user
+ExecStart=/opt/foreman-container-service/venv/bin/python3 /opt/foreman-container-service/phonehome.py
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

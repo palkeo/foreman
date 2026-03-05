@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Register a new Signal account for this container.
+#
+# Prerequisites:
+#   - signal-cli-rest-api must be running (systemctl status signal-cli-rest-api)
+#   - A phone number that can receive SMS or voice calls for verification
+#
+# Usage:
+#   signal-account-register +1234567890
+#   signal-account-register +1234567890 --voice   # use voice call instead of SMS
+#
+# After registration, verify with the code received:
+#   signal-account-register --verify +1234567890 CODE
+
+set -euo pipefail
+
+API="http://127.0.0.1:8080"
+
+usage() {
+    echo "Usage:"
+    echo "  $0 <phone_number>                  Register via SMS"
+    echo "  $0 <phone_number> --voice          Register via voice call"
+    echo "  $0 --verify <phone_number> <code>  Verify registration code"
+    echo ""
+    echo "Phone number must be in international format (e.g. +1234567890)"
+    exit 1
+}
+
+if [[ $# -lt 1 ]]; then
+    usage
+fi
+
+# Check if the API is running
+if ! curl -sf "${API}/v1/health" > /dev/null 2>&1; then
+    echo "ERROR: signal-cli-rest-api is not running!"
+    echo "Start it with: systemctl start signal-cli-rest-api"
+    exit 1
+fi
+
+case "$1" in
+    --verify)
+        if [[ $# -lt 3 ]]; then
+            echo "Usage: $0 --verify <phone_number> <code>"
+            exit 1
+        fi
+        PHONE="$2"
+        CODE="$3"
+        echo "Verifying ${PHONE} with code ${CODE}..."
+        RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "${API}/v1/register/${PHONE}/verify/${CODE}")
+        HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+        BODY=$(echo "$RESPONSE" | sed '$d')
+        if [[ "$HTTP_CODE" =~ ^2 ]]; then
+            echo "Verification successful (HTTP ${HTTP_CODE})."
+            if [[ -n "$BODY" ]]; then
+                echo "$BODY" | python3 -m json.tool 2>/dev/null || echo "$BODY"
+            fi
+        else
+            echo "Verification failed (HTTP ${HTTP_CODE})."
+            if [[ -n "$BODY" ]]; then
+                echo "$BODY" | python3 -m json.tool 2>/dev/null || echo "$BODY"
+            fi
+            exit 1
+        fi
+        echo ""
+        echo "Check registration: curl -s ${API}/v1/about | python3 -m json.tool"
+        ;;
+    +*)
+        PHONE="$1"
+        USE_VOICE=false
+        if [[ "${2:-}" == "--voice" ]]; then
+            USE_VOICE=true
+        fi
+
+        echo "============================================================"
+        echo "  Signal Account Registration"
+        echo "============================================================"
+        echo ""
+        echo "Registering ${PHONE}..."
+        echo ""
+
+        # Signal may require a captcha.  If so, we guide the user through it.
+        if $USE_VOICE; then
+            RESPONSE=$(curl -s -X POST -H "Content-Type: application/json" \
+                "${API}/v1/register/${PHONE}" -d '{"use_voice": true}')
+        else
+            RESPONSE=$(curl -s -X POST "${API}/v1/register/${PHONE}")
+        fi
+
+        echo "Response: ${RESPONSE}"
+        echo ""
+
+        if echo "$RESPONSE" | grep -qi "captcha"; then
+            echo "============================================================"
+            echo "  CAPTCHA REQUIRED"
+            echo "============================================================"
+            echo ""
+            echo "Signal requires a captcha for registration."
+            echo ""
+            echo "1. Open: https://signalcaptchas.org/registration/generate.html"
+            echo "2. Complete the captcha"
+            echo "3. In your browser dev tools, find the line:"
+            echo "   'Prevented navigation to signalcaptcha://{captcha_value}'"
+            echo "4. Copy the captcha value (without 'signalcaptcha://')"
+            echo "5. Re-run with the captcha:"
+            echo ""
+            if $USE_VOICE; then
+                echo "   curl -X POST -H 'Content-Type: application/json' \\"
+                echo "     -d '{\"captcha\":\"CAPTCHA_VALUE\", \"use_voice\": true}' \\"
+                echo "     '${API}/v1/register/${PHONE}'"
+            else
+                echo "   curl -X POST -H 'Content-Type: application/json' \\"
+                echo "     -d '{\"captcha\":\"CAPTCHA_VALUE\"}' \\"
+                echo "     '${API}/v1/register/${PHONE}'"
+            fi
+            echo ""
+        else
+            echo "Registration initiated. You should receive a verification"
+            if $USE_VOICE; then
+                echo "code via voice call."
+            else
+                echo "code via SMS."
+            fi
+            echo ""
+            echo "Once you have the code, verify with:"
+            echo "  $0 --verify ${PHONE} <CODE>"
+        fi
+        ;;
+    *)
+        usage
+        ;;
+esac

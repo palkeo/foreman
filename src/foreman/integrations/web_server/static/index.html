@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Foreman Chat</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div id="app">
+        <aside id="sidebar">
+            <div id="sidebar-header">
+                <h1>Foreman Chat</h1>
+                <button id="new-conversation-btn">+ New conversation</button>
+            </div>
+            <div id="conversation-list"></div>
+        </aside>
+        <main id="chat-area">
+            <div id="chat-header"></div>
+            <div id="empty-state">Select or create a conversation</div>
+            <div id="messages-container">
+                <div id="messages"></div>
+                <div id="session-status"></div>
+                <div id="input-area">
+                    <form id="message-form">
+                        <textarea id="message-input"
+                                  placeholder="Type a message... (Enter to send, Shift+Enter for newline)"
+                                  rows="1"></textarea>
+                        <button type="submit" id="send-btn">Send</button>
+                    </form>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/app.js"></script>
+</body>
+</html>

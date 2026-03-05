@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Link this container as a secondary Signal device.
+#
+# Prerequisites:
+#   - signal-cli-rest-api must be running (systemctl status signal-cli-rest-api)
+#   - You need access to an existing Signal account on a phone
+#
+# Usage:
+#   signal-account-link
+#
+# This will print a URL where you can get a QR code to scan with your phone.
+# Open Signal on your phone -> Settings -> Linked Devices -> + -> Scan QR code.
+
+set -euo pipefail
+
+API="http://127.0.0.1:8080"
+DEVICE_NAME="${1:-foreman-signal-bot}"
+
+echo "============================================================"
+echo "  Signal Account Linking"
+echo "============================================================"
+echo ""
+echo "Step 1: Open this URL in a browser to get the QR code:"
+echo ""
+echo "  ${API}/v1/qrcodelink?device_name=${DEVICE_NAME}"
+echo ""
+echo "  (If running inside an incus container, forward port 8080"
+echo "   or use: incus exec <container> -- curl -s '${API}/v1/qrcodelink?device_name=${DEVICE_NAME}' > /tmp/qr.png"
+echo "   then: incus file pull <container>/tmp/qr.png /tmp/qr.png)"
+echo ""
+echo "Step 2: On your phone, open Signal -> Settings -> Linked Devices"
+echo "        Tap '+' and scan the QR code."
+echo ""
+echo "Step 3: Wait a moment, then verify the link worked:"
+echo ""
+echo "  curl -s ${API}/v1/about | python3 -m json.tool"
+echo ""
+echo "============================================================"
+echo ""
+
+# Check if the API is running
+if ! curl -sf "${API}/v1/health" > /dev/null 2>&1; then
+    echo "ERROR: signal-cli-rest-api is not running!"
+    echo "Start it with: systemctl start signal-cli-rest-api"
+    exit 1
+fi
+
+echo "signal-cli-rest-api is running. Generating link URI..."
+echo ""
+
+# Get the link URI (text format, for terminal use)
+RESPONSE=$(curl -sf "${API}/v1/qrcodelink?device_name=${DEVICE_NAME}" \
+    -H "Accept: application/json" 2>&1) || true
+
+if echo "$RESPONSE" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('uri',''))" 2>/dev/null; then
+    echo ""
+    echo "QR code image available at:"
+    echo "  ${API}/v1/qrcodelink?device_name=${DEVICE_NAME}"
+else
+    echo "QR code image available at:"
+    echo "  ${API}/v1/qrcodelink?device_name=${DEVICE_NAME}"
+fi
+echo ""
+echo "After scanning, verify with: curl -s ${API}/v1/about | python3 -m json.tool"

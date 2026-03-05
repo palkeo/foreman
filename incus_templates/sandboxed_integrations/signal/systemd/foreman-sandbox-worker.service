@@ -1,0 +1,15 @@
+[Unit]
+Description=Foreman Sandbox Worker (Signal)
+After=network-online.target signal-cli-rest-api.service
+Wants=network-online.target
+Requires=signal-cli-rest-api.service
+
+[Service]
+Type=simple
+User=signal
+Group=signal
+ExecStart=/opt/foreman-sandbox-worker/venv/bin/python3 /opt/foreman-sandbox-worker/worker.py
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

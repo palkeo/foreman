@@ -1,0 +1,20 @@
+[Unit]
+Description=Signal CLI REST API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=signal
+Group=signal
+Environment=MODE=normal
+Environment=HOST=127.0.0.1
+Environment=PORT=8080
+Environment=SIGNAL_CLI_CONFIG_DIR=/var/lib/signal-cli
+Environment=GIN_MODE=release
+ExecStart=/usr/local/bin/signal-cli-rest-api -signal-cli-config=/var/lib/signal-cli
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

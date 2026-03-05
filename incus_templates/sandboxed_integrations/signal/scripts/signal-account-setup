@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+# Manage Signal account settings inside the container.
+#
+# Prerequisites:
+#   - signal-cli-rest-api must be running (systemctl status signal-cli-rest-api)
+#   - A registered/linked Signal account
+#
+# Usage:
+#   signal-account-setup info                        Show account info
+#   signal-account-setup pin <pin>                   Set registration lock PIN
+#   signal-account-setup pin --remove                Remove registration lock PIN
+#   signal-account-setup username <username>          Set username (e.g. mybot.42)
+#   signal-account-setup username --remove            Remove username
+#   signal-account-setup profile <name> [about]       Set display name and optional about text
+#   signal-account-setup hide-number                  Hide phone number from other users
+#   signal-account-setup show-number                  Make phone number discoverable
+#   signal-account-setup block <number>               Block a phone number
+#   signal-account-setup unblock <number>             Unblock a phone number
+#   signal-account-setup contacts                     List all contacts
+#   signal-account-setup groups                       List all groups
+#   signal-account-setup devices                      List linked devices
+#   signal-account-setup unregister                   Unregister account from Signal
+#   signal-account-setup trust <number>               Trust an identity (accept safety number change)
+#   signal-account-setup typing <number|group> on|off Show/hide typing indicator
+#   signal-account-setup search <number>              Check if a number is on Signal
+
+set -euo pipefail
+
+API="http://127.0.0.1:8080"
+
+usage() {
+    echo "Signal account management tool."
+    echo ""
+    echo "Usage: $0 <command> [args]"
+    echo ""
+    echo "Account commands:"
+    echo "  info                        Show account info and registration status"
+    echo "  pin <pin>                   Set registration lock PIN (prevents re-registration)"
+    echo "  pin --remove                Remove registration lock PIN"
+    echo "  username <username>          Set username (e.g. mybot.42)"
+    echo "  username --remove            Remove username"
+    echo "  profile <name> [about]       Set display name and optional about text"
+    echo "  hide-number                  Hide phone number from other users"
+    echo "  show-number                  Make phone number discoverable again"
+    echo "  unregister                   Unregister account from Signal"
+    echo ""
+    echo "Contact commands:"
+    echo "  contacts                     List all contacts"
+    echo "  block <number>               Block a phone number"
+    echo "  unblock <number>             Unblock a phone number"
+    echo "  trust <number>               Trust an identity (accept safety number change)"
+    echo "  search <number>              Check if a number is registered on Signal"
+    echo ""
+    echo "Group commands:"
+    echo "  groups                       List all groups"
+    echo "  group-block <group_id>       Block a group (leave + ignore)"
+    echo "  group-quit <group_id>        Leave a group"
+    echo ""
+    echo "Device commands:"
+    echo "  devices                      List linked devices"
+    echo ""
+    echo "Message commands:"
+    echo "  typing <recipient> on|off    Show/hide typing indicator"
+    echo "  send <recipient> <message>   Send a test message"
+    exit 1
+}
+
+if [[ $# -lt 1 || "$1" == "--help" || "$1" == "-h" ]]; then
+    usage
+fi
+
+# Check if the API is running
+if ! curl -sf "${API}/v1/health" > /dev/null 2>&1; then
+    echo "ERROR: signal-cli-rest-api is not running!"
+    echo "Start it with: systemctl start signal-cli-rest-api"
+    exit 1
+fi
+
+# Get the registered phone number from /v1/accounts (or /v1/about as fallback)
+PHONE=$(python3 -c "
+import json, urllib.request
+# Try /v1/accounts first (list of registered accounts)
+try:
+    data = json.load(urllib.request.urlopen('${API}/v1/accounts'))
+    if data:
+        print(data[0])
+        exit()
+except Exception:
+    pass
+# Fallback: /v1/about may have account info
+try:
+    data = json.load(urllib.request.urlopen('${API}/v1/about'))
+    for acc in data.get('accounts', []):
+        num = acc.get('number', '')
+        if num:
+            print(num)
+            exit()
+    if data.get('number'):
+        print(data['number'])
+except Exception:
+    pass
+" 2>/dev/null || true)
+
+if [[ -z "$PHONE" && "$1" != "info" ]]; then
+    echo "ERROR: Could not detect registered phone number."
+    echo "Check: curl -s ${API}/v1/about | python3 -m json.tool"
+    exit 1
+fi
+
+if [[ -n "$PHONE" ]]; then
+    echo "Account: ${PHONE}"
+    echo ""
+fi
+
+api_call() {
+    local method="$1"
+    local url="$2"
+    local data="${3:-}"
+
+    local curl_args=(-s -w "\n%{http_code}" -X "$method")
+    if [[ -n "$data" ]]; then
+        curl_args+=(-H "Content-Type: application/json" -d "$data")
+    fi
+    curl_args+=("$url")
+
+    RESPONSE=$(curl "${curl_args[@]}")
+    HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+    BODY=$(echo "$RESPONSE" | sed '$d')
+
+    if [[ "$HTTP_CODE" =~ ^2 ]]; then
+        echo "OK (HTTP ${HTTP_CODE})"
+        if [[ -n "$BODY" ]]; then
+            echo "$BODY" | python3 -m json.tool 2>/dev/null || echo "$BODY"
+        fi
+        return 0
+    else
+        echo "FAILED (HTTP ${HTTP_CODE})"
+        if [[ -n "$BODY" ]]; then
+            echo "$BODY" | python3 -m json.tool 2>/dev/null || echo "$BODY"
+        fi
+        return 1
+    fi
+}
+
+case "$1" in
+    info)
+        echo "Account info:"
+        curl -sf "${API}/v1/about" | python3 -m json.tool 2>/dev/null || \
+            echo "No account info available."
+        ;;
+    pin)
+        if [[ $# -lt 2 ]]; then
+            echo "Usage: $0 pin <pin>  or  $0 pin --remove"
+            exit 1
+        fi
+        if [[ "$2" == "--remove" ]]; then
+            echo "Removing PIN..."
+            api_call DELETE "${API}/v1/accounts/${PHONE}/pin"
+        else
+            echo "Setting PIN (this enables registration lock)..."
+            api_call POST "${API}/v1/accounts/${PHONE}/pin" "{\"pin\":\"$2\"}"
+        fi
+        ;;
+    username)
+        if [[ $# -lt 2 ]]; then
+            echo "Usage: $0 username <name>  or  $0 username --remove"
+            exit 1
+        fi
+        if [[ "$2" == "--remove" ]]; then
+            echo "Removing username..."
+            api_call DELETE "${API}/v1/accounts/${PHONE}/username"
+        else
+            echo "Setting username to '$2'..."
+            api_call POST "${API}/v1/accounts/${PHONE}/username" "{\"username\":\"$2\"}"
+        fi
+        ;;
+    profile)
+        if [[ $# -lt 2 ]]; then
+            echo "Usage: $0 profile <name> [about]"
+            exit 1
+        fi
+        NAME="$2"
+        ABOUT="${3:-}"
+        echo "Setting profile name to '${NAME}'..."
+        # Use python3 for safe JSON encoding
+        PAYLOAD=$(python3 -c "
+import json, sys
+d = {'name': sys.argv[1]}
+if sys.argv[2]:
+    d['about'] = sys.argv[2]
+print(json.dumps(d))
+" "$NAME" "$ABOUT")
+        api_call PUT "${API}/v1/profiles/${PHONE}" "$PAYLOAD"
+        ;;
+    hide-number)
+        echo "Hiding phone number from other users..."
+        api_call PUT "${API}/v1/accounts/${PHONE}/settings" \
+            '{"discoverable_by_number":false,"share_number":false}'
+        ;;
+    show-number)
+        echo "Making phone number discoverable..."
+        api_call PUT "${API}/v1/accounts/${PHONE}/settings" \
+            '{"discoverable_by_number":true,"share_number":true}'
+        ;;
+    block)
+        if [[ $# -lt 2 ]]; then
+            echo "Usage: $0 block <number>"
+            exit 1
+        fi
+        echo "Blocking $2..."
+        # The REST API has no block endpoint; use signal-cli directly.
+        signal-cli --config /var/lib/signal-cli -a "${PHONE}" block -r "$2"
+        echo "Blocked $2"
+        ;;
+    unblock)
+        if [[ $# -lt 2 ]]; then
+            echo "Usage: $0 unblock <number>"
+            exit 1
+        fi
+        echo "Unblocking $2..."
+        signal-cli --config /var/lib/signal-cli -a "${PHONE}" unblock -r "$2"
+        echo "Unblocked $2"
+        ;;
+    contacts)
+        echo "Contacts:"
+        curl -sf "${API}/v1/contacts/${PHONE}" | python3 -m json.tool 2>/dev/null || \
+            echo "No contacts found."
+        ;;
+    groups)
+        echo "Groups:"
+        curl -sf "${API}/v1/groups/${PHONE}" | python3 -m json.tool 2>/dev/null || \
+            echo "No groups found."
+        ;;
+    group-block)
+        if [[ $# -lt 2 ]]; then
+            echo "Usage: $0 group-block <group_id>"
+            exit 1
+        fi
+        echo "Blocking group $2..."
+        api_call POST "${API}/v1/groups/${PHONE}/$2/block"
+        ;;
+    group-quit)
+        if [[ $# -lt 2 ]]; then
+            echo "Usage: $0 group-quit <group_id>"
+            exit 1
+        fi
+        echo "Leaving group $2..."
+        api_call POST "${API}/v1/groups/${PHONE}/$2/quit"
+        ;;
+    devices)
+        echo "Linked devices:"
+        curl -sf "${API}/v1/devices/${PHONE}" | python3 -m json.tool 2>/dev/null || \
+            echo "No devices found."
+        ;;
+    trust)
+        if [[ $# -lt 2 ]]; then
+            echo "Usage: $0 trust <number>"
+            exit 1
+        fi
+        echo "Trusting identity for $2..."
+        api_call PUT "${API}/v1/identities/${PHONE}/trust/$2" \
+            '{"trust_all_known_keys":true}'
+        ;;
+    search)
+        if [[ $# -lt 2 ]]; then
+            echo "Usage: $0 search <number>"
+            exit 1
+        fi
+        echo "Searching for $2..."
+        curl -sf "${API}/v1/search/${PHONE}?number=$2" | python3 -m json.tool 2>/dev/null || \
+            echo "Search failed."
+        ;;
+    typing)
+        if [[ $# -lt 3 ]]; then
+            echo "Usage: $0 typing <recipient> on|off"
+            exit 1
+        fi
+        RECIPIENT="$2"
+        if [[ "$3" == "on" ]]; then
+            echo "Showing typing indicator to ${RECIPIENT}..."
+            api_call PUT "${API}/v1/typing-indicator/${PHONE}" \
+                "{\"recipient\":\"${RECIPIENT}\"}"
+        elif [[ "$3" == "off" ]]; then
+            echo "Hiding typing indicator from ${RECIPIENT}..."
+            api_call DELETE "${API}/v1/typing-indicator/${PHONE}" \
+                "{\"recipient\":\"${RECIPIENT}\"}"
+        else
+            echo "Usage: $0 typing <recipient> on|off"
+            exit 1
+        fi
+        ;;
+    send)
+        if [[ $# -lt 3 ]]; then
+            echo "Usage: $0 send <recipient> <message>"
+            exit 1
+        fi
+        RECIPIENT="$2"
+        shift 2
+        MESSAGE="$*"
+        echo "Sending message to ${RECIPIENT}..."
+        PAYLOAD=$(python3 -c "
+import json, sys
+print(json.dumps({
+    'number': sys.argv[1],
+    'recipients': [sys.argv[2]],
+    'message': sys.argv[3],
+}))
+" "$PHONE" "$RECIPIENT" "$MESSAGE")
+        api_call POST "${API}/v2/send" "$PAYLOAD"
+        ;;
+    unregister)
+        echo "WARNING: This will unregister your account from Signal!"
+        echo "Your phone number will be released and can be registered by someone else."
+        echo ""
+        read -rp "Type 'yes' to confirm: " CONFIRM
+        if [[ "$CONFIRM" != "yes" ]]; then
+            echo "Aborted."
+            exit 1
+        fi
+        echo "Unregistering ${PHONE}..."
+        api_call POST "${API}/v1/unregister/${PHONE}"
+        ;;
+    *)
+        usage
+        ;;
+esac

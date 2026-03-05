@@ -1,0 +1,14 @@
+[Unit]
+Description=Foreman Sandbox Worker (Matrix)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sandbox
+Group=sandbox
+ExecStart=/opt/foreman-sandbox-worker/venv/bin/python3 /opt/foreman-sandbox-worker/worker.py
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
