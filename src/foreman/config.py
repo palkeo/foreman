@@ -18,6 +18,7 @@ DEFAULT_CONFIG_PATH = Path("config")
 class IncusConfig:
     timeout: int = 60
 
+
 @dataclass(frozen=True)
 class ForgejoConfig:
     url: str
@@ -27,6 +28,7 @@ class ForgejoConfig:
     # Avoid leaking secrets in logs.
     def __repr__(self) -> str:
         return f"ForgejoConfig({self.url!r}, {self.user!r})"
+
 
 @dataclass(frozen=True)
 class AnthropicConfig:

@@ -15,7 +15,6 @@ from foreman.capabilities import (
     build_capabilities,
 )
 from foreman.capabilities.anthropic import AnthropicCapability
-from foreman.capabilities.auth_proxy import AuthProxyCapability
 from foreman.capabilities.mount import MountCapability, _device_name
 from foreman.capabilities.openai import OpenAICapability
 from foreman.config import Config, IncusConfig, MountConfig, ProfileConfig, ServerConfig

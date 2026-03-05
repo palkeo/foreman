@@ -333,7 +333,6 @@ class TestParseSessionLog:
         assert session.merge_requests[0].project == "myorg/repo"
         assert session.merge_requests[0].iid == 77
 
-
     def test_to_dict(self, mock_logs):
         logs_dir, _now = mock_logs
         log_file = logs_dir / "2026" / "02" / "25" / "green-web-a2.jsonl"

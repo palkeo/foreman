@@ -26,7 +26,7 @@ TERMINAL_STATUSES = frozenset({"completed", "error", "timeout"})
 # will never produce new log events, so re-parsing them on every poll is
 # pure waste.  The mtime check is a safety net: if the file is somehow
 # rewritten the stale entry is evicted automatically.
-_session_cache: dict[tuple[str, float], "SessionInfo"] = {}
+_session_cache: dict[tuple[str, float], SessionInfo] = {}
 
 # agent_message types that are visible to the user in the chat integration.
 # "final_message" comes from the normal phonehome path; "api_message" comes

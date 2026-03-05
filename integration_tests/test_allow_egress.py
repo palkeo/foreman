@@ -83,7 +83,6 @@ def _tcp_listener():
         sock.close()
 
 
-
 @pytest.mark.parametrize(
     ("has_capability", "expected_reachable"),
     [

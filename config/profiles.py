@@ -17,8 +17,8 @@ _logs_mount = {
     "source": "~/.local/share/foreman/logs",
     "dest": "/home/user/foreman-logs",
     "read_only": True,
-    "prompt": "Foreman session logs from previous runs are available at ~/foreman-logs. "
-    "You can read them to review past agent interactions.",
+    "prompt": "Foreman session logs from previous runs are available "
+    "at ~/foreman-logs. You can read them to review past agent interactions.",
 }
 
 # -- Profiles ----------------------------------------------------------------
@@ -32,14 +32,15 @@ profiles = {
         "rulesets": "all",
         "mount": [_logs_mount, _skills_mount],
         "capabilities": {
-            "anthropic": {"type": "anthropic"},
+            "anthropic": {"type": "anthropic", "api_key": secrets["anthropic_api_key"]},
             "memory": {"type": "memory"},
-            "forgejo": {
-                "type": "forgejo",
-                "user": "foreman-restricted",
-                "url": "https://forgejo.org/",
-                "token": secrets["forgejo_restricted"],
-            },
+            # Example: access a forgejo forge
+            # "forgejo": {
+            #     "type": "forgejo",
+            #     "user": "foreman-restricted",
+            #     "url": "https://forgejo.org/",
+            #     "token": secrets["forgejo_restricted"],
+            # },
         },
     },
     "open": {
@@ -49,14 +50,8 @@ profiles = {
         "max_runtime": _long_runtime,
         "mount": [_skills_mount],
         "capabilities": {
-            "anthropic": {"type": "anthropic"},
+            "anthropic": {"type": "anthropic", "api_key": secrets["anthropic_api_key"]},
             "memory": {"type": "memory"},
-            "forgejo": {
-                "type": "forgejo",
-                "user": "foreman-open",
-                "url": "https://forgejo.org/",
-                "token": secrets["forgejo_open"],
-            },
         },
     },
 }

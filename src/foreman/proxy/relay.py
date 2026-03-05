@@ -26,7 +26,6 @@ from foreman.proxy.allowlist import (
     validate_tunnel_request,
 )
 from foreman.proxy.proxy_utils import (
-    STREAM_CHUNK_SIZE,
     TIMEOUT,
     parse_content_length,
     stream_response_body,
@@ -293,7 +292,6 @@ def _get_upstream_proxy(
 # ---------------------------------------------------------------------------
 # Forwarding and streaming
 # ---------------------------------------------------------------------------
-
 
 
 class _PinnedSSLContext(ssl.SSLContext):

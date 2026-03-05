@@ -256,7 +256,8 @@ def generate_mr_session(start: datetime) -> list[dict]:
             "ts": _ts(start + timedelta(seconds=10)),
             "name": "Bash",
             "input": {
-                "command": "git push -u origin feature-branch && echo 'Create MR from the web UI'",
+                "command": "git push -u origin feature-branch"
+                " && echo 'Create MR from the web UI'",
                 "description": "Create merge request",
             },
         },

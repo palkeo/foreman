@@ -26,9 +26,7 @@ def test_slugify():
 
 def test_memory_filename():
     assert memory_filename(("stream", "topic")) == "stream--topic.md"
-    assert (
-        memory_filename(("foreman - alice", "memory")) == "foreman-alice--memory.md"
-    )
+    assert memory_filename(("foreman - alice", "memory")) == "foreman-alice--memory.md"
     assert memory_filename(("dm", "a@b.com,c@d.com")) == "dm--a-b-com-c-d-com.md"
 
 

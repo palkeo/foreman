@@ -32,7 +32,6 @@ from foreman.session import Session, SessionManager, setup_instance
 TEMPLATE_NAME = "foreman-template-anthropic"
 
 
-
 @pytest.mark.parametrize(
     ("internet", "expected_reachable"),
     [
@@ -105,5 +104,3 @@ def test_network_isolation(internet, expected_reachable):
             with contextlib.suppress(Exception):
                 incus.delete_instance(container_name)
         api_server.shutdown()
-
-

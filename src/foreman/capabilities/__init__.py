@@ -227,9 +227,9 @@ def _get_capability_types() -> dict[str, type[Capability]]:
     from foreman.capabilities.allow_egress import AllowEgressCapability
     from foreman.capabilities.anthropic import AnthropicCapability
     from foreman.capabilities.auth_proxy import AuthProxyCapability
+    from foreman.capabilities.forgejo import ForgejoCapability
     from foreman.capabilities.memory import MemoryCapability
     from foreman.capabilities.openai import OpenAICapability
-    from foreman.capabilities.forgejo import ForgejoCapability
 
     return {
         "anthropic": AnthropicCapability,

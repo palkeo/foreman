@@ -26,6 +26,7 @@ from foreman.config import AnthropicConfig
 
 logger = logging.getLogger(__name__)
 
+
 class AnthropicCapability(Capability):
     """Proxies LLM requests to the Anthropic API via transparent MITM proxy."""
 
